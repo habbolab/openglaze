@@ -5,6 +5,7 @@ import { STATES } from "./schema.js";
 const POLL = 250;
 const DEADLINE = 90000;
 const ID = "openglaze";
+const CONTEXTS = 4;
 
 const RAW = /(\$\{|%24%7B)([^}"]*?)(\}|%7D)/gi;
 const propText = (prop) => {
@@ -58,12 +59,14 @@ export class Stage {
     this.built = [];
     this.windows = new Map();
     this.skins = new Map();
+    this.themes = new Map();
     this.glaze = null;
     this.timer = 0;
     this.run = 0;
     this.heard = new WeakSet();
     this.peek = new Map();
-    this.states = new Map();
+    this.force = { id: null, whole: false, mask: 0 };
+    this.forced = { mask: 0, list: [] };
     this.press = (event) => this.pick(event);
     this.pointer = null;
     this.track = (event) => {
@@ -80,6 +83,7 @@ export class Stage {
     this.built = [];
     this.windows.clear();
     this.skins.clear();
+    this.themes.clear();
     this.hidden = false;
     this.onStatus("Starting");
     const base = (await exists("client/launcher.js")) ? "client/" : (await exists("../openclient/launcher.js")) ? "../openclient/" : null;
@@ -224,7 +228,35 @@ export class Stage {
 
   preview() {
     for (const id of this.peek.keys()) this.show(id);
-    for (const [id, mask] of this.states) for (const [, bit] of STATES) if (mask & bit) this.live(id)?.setStateFlag(bit, true);
+    this.applyState();
+  }
+
+  stateTargets() {
+    const { id, whole } = this.force;
+    if (!this.glaze || id == null) return [];
+    const target = this.live(id);
+    if (!whole) return target ? [target] : [];
+    const roots = this.built.map((item) => item.win).filter((win) => !win.disposed && (id === this.layout?.id || win === target || win.findChildByTag(`${MARK}${id}`)));
+    const list = [];
+    const visit = (win) => {
+      list.push(win);
+      for (let at = 0; at < win.numChildren; at++) visit(win.getChildAt(at));
+    };
+    for (const root of roots) visit(root);
+    return list;
+  }
+
+  applyState() {
+    const { mask: was, list } = this.forced;
+    for (const { win, state } of list) if (!win.disposed) for (const [, bit] of STATES) if (was & bit) win.setStateFlag(bit, (state & bit) !== 0);
+    const { mask } = this.force;
+    this.forced = { mask, list: mask ? this.stateTargets().map((win) => ({ win, state: win.state })) : [] };
+    for (const { win } of this.forced.list) for (const [, bit] of STATES) if (mask & bit) win.setStateFlag(bit, true);
+  }
+
+  setState(force) {
+    Object.assign(this.force, force);
+    this.applyState();
   }
 
   setPeek(id, visible) {
@@ -233,16 +265,70 @@ export class Stage {
     this.show(id);
   }
 
-  setState(id, bit, on) {
-    const mask = ((this.states.get(id) ?? 0) & ~bit) | (on ? bit : 0);
-    if (mask) this.states.set(id, mask);
-    else this.states.delete(id);
-    this.live(id)?.setStateFlag(bit, on);
-  }
-
   clearPreview() {
     this.peek.clear();
-    this.states.clear();
+    this.force = { id: null, whole: this.force.whole, mask: 0 };
+    this.forced = { mask: 0, list: [] };
+  }
+
+  openWindows() {
+    const manager = this.glaze?.ext.ui.windowManager;
+    if (!manager) return [];
+    const ours = new Set(this.built.map((item) => item.win));
+    const list = [];
+    for (let at = 0; at < CONTEXTS; at++) {
+      const desktop = manager.getDesktop(at);
+      for (let child = 0; child < (desktop?.numChildren ?? 0); child++) {
+        const win = desktop.getChildAt(child);
+        if (win && !win.disposed && !ours.has(win)) list.push({ name: win.name || win.caption || "", visible: win.visible, win });
+      }
+    }
+    return list;
+  }
+
+  findWindow(name) {
+    const win = this.glaze?.ext.ui.windowManager.findWindowByName(name);
+    return win && !win.disposed && !this.built.some((item) => item.win === win) ? win : null;
+  }
+
+  hasAsset(name) {
+    return Boolean(this.glaze?.ext.ui.windowManager.assets?.getAssetByName(name));
+  }
+
+  capture(win) {
+    const manager = this.glaze.ext.ui.windowManager;
+    const order = [];
+    const visit = (at) => {
+      order.push({ win: at, param: at.param, dynamicStyle: at.dynamicStyle });
+      const list = at.iterator;
+      const kids = "iterator" in at ? Array.from({ length: list.length }, (_, index) => (typeof list.getProperty == "function" ? list.getProperty(index) : list[index])) : Array.from({ length: at.numChildren }, (_, index) => at.getChildAt(index));
+      for (const kid of kids) if (kid && !(kid.tags ?? []).includes("_EXCLUDE")) visit(kid);
+    };
+    visit(win);
+    let text;
+    try {
+      text = manager.windowToXMLString(win);
+    } finally {
+      for (const { win: at, param, dynamicStyle } of order) {
+        if (at.param !== param) at.setParamFlag(param & ~at.param, true);
+        if (at.dynamicStyle !== dynamicStyle) at.dynamicStyle = dynamicStyle;
+      }
+    }
+    const doc = new DOMParser().parseFromString(text, "text/xml");
+    if (doc.querySelector("parsererror")) throw new Error("Cannot read the window");
+    const elements = [];
+    const walk = (element) => {
+      elements.push(element);
+      for (const holder of element.children) if (holder.tagName === "children") for (const kid of holder.children) walk(kid);
+    };
+    walk(doc.documentElement);
+    if (!win.visible) doc.documentElement.removeAttribute("visible");
+    if (elements.length === order.length) elements.forEach((element, index) => {
+      const at = order[index]?.win;
+      if (!at || at.color === 0xffffff) return element.removeAttribute("color");
+      element.setAttribute("color", `0x${(((at.alpha << 24) | (at.color & 0xffffff)) >>> 0).toString(16).padStart(8, "0")}`);
+    });
+    return new XMLSerializer().serializeToString(doc).replace(/\r/g, "\n");
   }
 
   async shot(id) {
@@ -312,6 +398,26 @@ export class Stage {
       if (live) props = win.properties.map((prop) => ({ key: prop.key, type: prop.type, value: propText(prop), range: Array.isArray(prop.range) ? prop.range.map(String) : null }));
     } catch {}
     return { styles, live, props, themeOf, convert };
+  }
+
+  themeSkin(id, tag) {
+    const skin = this.skin(id, tag);
+    if (!skin) return null;
+    if (!this.themes.has(tag)) this.themes.set(tag, this.intents(tag, skin));
+    return { ...skin, styles: this.themes.get(tag) };
+  }
+
+  intents(tag, { styles: list, themeOf }) {
+    try {
+      const codes = {};
+      this.frame.contentWindow.oc.class("TypeCodeTable").fillTables(codes);
+      const intents = this.glaze.ext.ui.windowManager._skinContainer._intentsByType.get(codes[tag]);
+      const all = [];
+      intents?.forEach((intent, style) => intent != null && all.push({ style, intent, theme: themeOf(style) }));
+      return all.length >= list.length ? all : list;
+    } catch {
+      return list;
+    }
   }
 
   root(id) {

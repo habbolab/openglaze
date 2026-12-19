@@ -2,13 +2,14 @@ import { Canvas, sizeOf, snap, union } from "./canvas.js";
 import { h } from "./dom.js";
 import { bundle, layoutPath, manifest, snippet, titleOf } from "./export.js";
 import { Workbench } from "./extension.js";
-import { copyText, download, openFile, readDropped, saveFile } from "./files.js";
+import { Gallery } from "./gallery.js";
+import { copyText, download, openBundle, openFile, readDropped, saveFile } from "./files.js";
 import { Stage } from "./host.js";
 import { Inspector } from "./inspector.js";
-import { readLayouts } from "./layouts.js";
+import { layoutsOf, readLayouts } from "./layouts.js";
 import { MARK, atPath, clone, decode, find, fresh, make, parse, pathOf, serialize, visibleOf, walk } from "./model.js";
 import { markup, names, PALETTE, PALETTE_TYPE } from "./palette.js";
-import { COMMON, HOLDERS, TYPES, template } from "./schema.js";
+import { COMMON, HOLDERS, STATES, TYPES, template } from "./schema.js";
 import { STARTER } from "./starter.js";
 import { Tree } from "./tree.js";
 import { validate } from "./validate.js";
@@ -99,6 +100,8 @@ const stage = new Stage(stageHost, {
     inspector.render(current()?.node);
     check();
     if (examples.dialog.open) examples.open();
+    if (importer.dialog.open) importer.open();
+    if (gallery.open) gallery.show();
     return workbench.ready(store.get(INSTALLED, null));
   },
   onConsole: (level, args, uncaught) => workbench.console(level, args, uncaught),
@@ -162,8 +165,6 @@ const tree = new Tree($("#tree"), {
 const inspector = new Inspector($("#inspector"), {
   onChange: (mutate, key, options) => change(mutate, key, options),
   skin: (node) => stage.skin(node.id, node.tag),
-  states: (node) => stage.states.get(node.id) ?? 0,
-  onState: (node, bit, on) => stage.setState(node.id, bit, on),
 });
 const source = $("#source");
 const sourceError = $("#source-error");
@@ -240,6 +241,7 @@ const update = ({ inspect = true, text = true, rows = true } = {}) => {
   if (!find(app.layout, app.selected)) app.selected = app.layout.kids?.[0]?.id ?? app.layout.id;
   app.selection = app.selection.filter((id) => find(app.layout, id));
   if (!app.selection.includes(app.selected)) app.selection = [app.selected];
+  if (stage.force.id !== app.selected) forceState(true);
   const found = current();
   if (rows) tree.render(app.layout, app.selection, app.selected);
   if (inspect) {
@@ -399,7 +401,7 @@ const spot = (made, parent, preferred) => {
   return tries.find((at) => fits(at) && free(at)) ?? { x, y: Math.max(0, Math.min(preferred.y, area.height - height)) };
 };
 
-const place = (made, { parent, after = null, point = null } = container()) => {
+const place = (made, { parent, after = null, point = null, focus = made } = container()) => {
   let grow = 0;
   if (point) {
     const origin = parent === app.layout ? { x: 0, y: 0 } : stage.origin(parent.id) ?? { x: 0, y: 0 };
@@ -428,8 +430,8 @@ const place = (made, { parent, after = null, point = null } = container()) => {
     parent.kids ??= [];
     if (after) parent.kids.splice(parent.kids.indexOf(after) + 1, 0, made);
     else parent.kids.push(made);
-    app.selected = made.id;
-    app.selection = [made.id];
+    app.selected = focus.id;
+    app.selection = [focus.id];
     tree.collapsed.delete(parent.id);
     reveal(parent.id);
   });
@@ -471,6 +473,35 @@ const drop = (key, point, hits) => {
   const holder = entry.key === "frame" ? null : [...hits].reverse().map((id) => find(app.layout, id)?.node).find((node) => node && holds(node));
   place(entry.key === "frame" || holder ? made : framed(made), { parent: holder ?? app.layout, point });
 };
+
+const assetVar = (node, name) => {
+  node.vars ??= [];
+  const found = node.vars.find((item) => item.key === "asset_uri");
+  if (found) Object.assign(found, { value: name, type: "String" });
+  else node.vars.unshift({ key: "asset_uri", value: name, type: "String" });
+};
+
+const gallery = new Gallery($("#gallery"), {
+  client: () => stage.client,
+  live: (name) => stage.hasAsset(name),
+  canSet: () => current()?.node.tag === "static_bitmap",
+  onInsert: ({ name, size }) => {
+    const made = fromPalette(PALETTE.find((item) => item.key === "static_bitmap"));
+    assetVar(made, name);
+    if (size) Object.assign(made.attrs, { width: String(size.width), height: String(size.height) });
+    const into = container();
+    if (into.parent === app.layout) place(framed(made), { parent: app.layout, focus: made });
+    else place(made, into);
+    say(name);
+  },
+  onSet: ({ name, size }) => {
+    change((node) => {
+      assetVar(node, name);
+      if (size) Object.assign(node.attrs, { width: String(size.width), height: String(size.height) });
+    });
+    say(name);
+  },
+});
 
 const add = (tag) => {
   const shape = template(tag);
@@ -723,6 +754,87 @@ examples.search.addEventListener("keydown", (event) => {
   examples.list.querySelector(".examples-item")?.click();
 });
 
+const importer = {
+  dialog: $("#import"),
+  search: $("#import-search"),
+  list: $("#import-list"),
+  file: $("#import-file"),
+  refresh: $("#import-refresh"),
+  bundle: null,
+  items: [],
+  windows: [],
+  get source() {
+    return this.dialog.querySelector('[name="import-source"]:checked').value;
+  },
+  set source(value) {
+    this.dialog.querySelector(`[name="import-source"][value="${value}"]`).checked = true;
+  },
+  open(source) {
+    if (source) this.source = source;
+    if (!this.dialog.open) {
+      this.dialog.showModal();
+      this.search.select();
+    }
+    if (this.source === "client") this.windows = stage.openWindows();
+    this.render();
+  },
+  async read(file) {
+    const bundle = file.name.replace(/\.hab$/i, "");
+    const items = await layoutsOf(file.bytes, bundle);
+    Object.assign(this, { bundle, items });
+    this.search.value = "";
+    this.open("bundle");
+  },
+  render() {
+    const client = this.source === "client";
+    this.file.hidden = client;
+    this.refresh.hidden = !client;
+    const words = this.search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = (text) => words.every((word) => text.toLowerCase().includes(word));
+    if (client) {
+      const shown = this.windows.filter((item) => matches(item.name));
+      const exact = this.search.value.trim();
+      const deep = exact && !shown.some((item) => item.name === exact) ? stage.findWindow(exact) : null;
+      if (deep) shown.unshift({ name: exact, win: deep });
+      const empty = !stage.ready ? "Starting" : this.windows.length ? "No match" : "No windows";
+      this.list.replaceChildren(...(shown.length ? [] : [h("div", { class: "examples-empty", text: empty })]),
+        ...shown.map((item) => h("button", { type: "button", class: `examples-item${item.visible === false ? " is-off" : ""}`, text: item.name || "unnamed", onclick: () => this.capture(item) })));
+      return;
+    }
+    const shown = this.items.filter((item) => matches(item.name));
+    const empty = !this.bundle ? "No bundle" : this.items.length ? "No match" : "No layouts";
+    this.list.replaceChildren(...(shown.length ? [] : [h("div", { class: "examples-empty", text: empty })]),
+      ...(shown.length ? [h("section", { class: "examples-group" }, h("h3", { text: this.bundle }),
+        shown.map((item) => h("button", { type: "button", class: "examples-item", text: item.name.replace(/_xml$/, ""), onclick: () => this.pick(item) })))] : []));
+  },
+  pick: guarded(async (item) => {
+    if (!discard()) return;
+    const name = item.name.replace(/_xml$/, "");
+    load(item.text, { name: `${name}.xml` });
+    importer.dialog.close();
+    say(name);
+  }),
+  capture: guarded(async (item) => {
+    if (item.win.disposed) throw new Error("Window closed");
+    const text = stage.capture(item.win);
+    if (!discard()) return;
+    const name = item.name.replace(/[^\w.-]+/g, "_") || "window";
+    load(text, { name: `${name}.xml` });
+    importer.dialog.close();
+    say(name);
+  }),
+};
+importer.search.addEventListener("input", () => importer.render());
+importer.search.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  importer.list.querySelector(".examples-item")?.click();
+});
+for (const radio of importer.dialog.querySelectorAll('[name="import-source"]')) radio.addEventListener("change", () => {
+  importer.search.value = "";
+  importer.open();
+});
+
 const meta = { name: "", version: "", ...store.get(EXTENSION, {}) };
 const extName = $("#ext-name");
 const extVersion = $("#ext-version");
@@ -807,6 +919,13 @@ const actions = {
     say("Saved");
   }),
   examples: () => examples.open(),
+  import: () => importer.open(),
+  images: () => gallery.show(),
+  "import-file": guarded(async () => {
+    const file = await openBundle();
+    if (file) await importer.read(file);
+  }),
+  "import-refresh": () => importer.open(),
   undo,
   redo,
   add: () => add(typeSelect.value),
@@ -840,6 +959,8 @@ const actions = {
   "distribute-y": () => distribute("y"),
   "backdrop-image": () => backdropFile.click(),
   "backdrop-clear": () => setBackdrop({ color: null, image: null, opacity: 1 }),
+  "state-clear": () => forceState(true),
+  "theme-convert": () => convertTheme(themeTarget.value, themeBar.querySelector('[name="theme-scope"]:checked').value === "layout"),
   expand: () => tree.expand(true),
   collapse: () => tree.expand(false),
   png: guarded(async () => {
@@ -941,6 +1062,66 @@ boundsToggle.addEventListener("change", () => {
   canvas.setBounds(boundsToggle.checked);
 });
 
+const stateToggle = $("#state-toggle");
+const stateBar = $("#state-bar");
+const stateBoxes = STATES.map(([, bit]) => h("input", { type: "checkbox", value: String(bit), onchange: () => forceState() }));
+$("#state-flags").append(...STATES.map(([name], at) => h("label", { class: "bar-field" }, stateBoxes[at], h("span", { text: name }))));
+function forceState(reset = false) {
+  if (reset) for (const box of stateBoxes) box.checked = false;
+  const mask = stateBoxes.reduce((sum, box) => (box.checked ? sum | Number(box.value) : sum), 0);
+  const whole = stateBar.querySelector('[name="state-scope"]:checked').value === "window";
+  stage.setState({ id: app.selected, whole, mask });
+  stateToggle.classList.toggle("is-on", mask !== 0);
+}
+stateToggle.addEventListener("click", () => {
+  stateBar.hidden = !stateBar.hidden;
+  stateToggle.setAttribute("aria-expanded", String(!stateBar.hidden));
+});
+for (const radio of stateBar.querySelectorAll('[name="state-scope"]')) radio.addEventListener("change", () => forceState());
+
+const SOURCE_THEMES = new Set(["Volter", "Ubuntu", "Misc", "Illumina Light", "Illumina Dark"]);
+const themeToggle = $("#theme-toggle");
+const themeBar = $("#theme-bar");
+const themeTarget = $("#theme-target");
+themeToggle.addEventListener("click", () => {
+  themeBar.hidden = !themeBar.hidden;
+  themeToggle.setAttribute("aria-expanded", String(!themeBar.hidden));
+});
+const convertTheme = (theme, whole) => {
+  if (!stage.ready) return say("Starting", true);
+  const nodes = new Set();
+  for (const id of whole ? [app.layout.id] : app.selection) {
+    const found = find(app.layout, id);
+    if (found) walk(found.node, (node) => void nodes.add(node));
+  }
+  const styles = [];
+  let skipped = 0;
+  for (const node of nodes) {
+    if (node.tag === "layout") continue;
+    const skin = stage.themeSkin(node.id, node.tag);
+    if (!skin?.styles.length) continue;
+    const raw = (node.attrs.style ?? "").trim() || String(skin.live?.style ?? 0);
+    const from = /^\d+$/.test(raw) ? Number(raw) : null;
+    const known = skin.styles.find((item) => item.style === from);
+    if (known?.theme === theme) continue;
+    if (!SOURCE_THEMES.has(known?.theme)) {
+      skipped++;
+      continue;
+    }
+    const to = skin.convert(theme, from);
+    if (to !== from && skin.styles.some((item) => item.style === to && item.theme === theme)) styles.push([node, String(to)]);
+  }
+  const note = skipped ? `, ${skipped} skipped` : "";
+  if (!styles.length) return say(`No change${note}`);
+  commit(() => {
+    for (const [node, style] of styles) {
+      node.attrs.style = style;
+      delete node.attrs.color;
+    }
+  });
+  say(`${theme}: ${styles.length} converted${note}`);
+};
+
 const tryToggle = $("#try");
 tryToggle.addEventListener("change", () => canvas.setInteractive(tryToggle.checked));
 
@@ -1038,7 +1219,7 @@ const typing = (target) => target instanceof HTMLElement && (/^(INPUT|TEXTAREA|S
 addEventListener("keydown", (event) => {
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
-  if (examples.dialog.open) return;
+  if (examples.dialog.open || importer.dialog.open || gallery.open) return;
   if (mod && key === "s") {
     event.preventDefault();
     return actions.save(event.shiftKey);
@@ -1123,7 +1304,7 @@ const paste = (text) => {
   return true;
 };
 const clipboard = (event) => {
-  if (examples.dialog.open || typing(event.target) || String(getSelection()).trim()) return;
+  if (examples.dialog.open || importer.dialog.open || gallery.open || typing(event.target) || String(getSelection()).trim()) return;
   if (event.type === "paste") {
     if (paste(event.clipboardData.getData("text/plain"))) event.preventDefault();
     return;
@@ -1141,7 +1322,8 @@ addEventListener("dragover", (event) => event.preventDefault());
 addEventListener("drop", guarded(async (event) => {
   event.preventDefault();
   const file = await readDropped(event);
-  if (file && discard()) load(file.text, file);
+  if (file?.bytes) await importer.read(file);
+  else if (file && discard()) load(file.text, file);
 }));
 
 const draft = store.get(DRAFT);

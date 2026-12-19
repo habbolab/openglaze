@@ -15,6 +15,9 @@ A studio for designing Habbo windows in Habbo's own layout XML, drawn by a real 
 - **Build by hand or by mouse.** Add elements, drag, resize and edit every attribute, or type the XML and watch it
   change.
 - **Start from Habbo's own windows.** Examples opens any layout from the client's bundles.
+- **Bring in any window.** Import opens a layout from a `.hab` bundle, or a window open in the client.
+- **Use the game's images.** Images browses the pictures in the client's bundles and adds one as an Asset.
+- **Switch the look.** Theme converts the layout or the selection to Volter, Ubuntu, Illumina Light or Illumina Dark.
 - **Try it in the game.** Try hands the mouse and keyboard to the client, so buttons, inputs and tabs work.
 - **Run a script with it.** The Extension tab installs your window and its script into the client on the stage.
 - **Take it with you.** Copy the XML, copy a script that opens it, or download a whole extension as a zip.
@@ -101,15 +104,19 @@ removes it.
 | Localise | captions and texts as the hotel shows them, or their raw keys |
 | Locale | the hotel whose language the stage uses; changing it restarts the client |
 | Try | hands the mouse and keyboard to the game, to use the window as it works |
+| State | shows the selected element, or its whole window, hovered, pressed, selected, focused, active or disabled on the stage; the XML is not changed, and selecting another element clears it |
+| Theme | converts the whole layout, or the selection with everything in it, to Volter, Ubuntu, Illumina Light or Illumina Dark: each style becomes the target theme's style with the same intent, or its base style when there is none, as Habbo's ThemeManager does, and its color is cleared; styles with no theme are counted as skipped, and converting back can give another style; one undo step |
 | Properties | the selected element: every attribute the window manager reads, theme and style by intent, the params bits as Flags, and the variables, with the keys the type reads, their types, values and current defaults |
-| State | shows the selected element hovered, pressed, selected, focused, active or disabled on the stage, for the session only |
 | XML | the document as text; edits apply as you type, the caret selects the element it is in |
 | Export | Copy XML, Copy JS or Download zip, see [Put a design in an extension](#put-a-design-in-an-extension); Save PNG saves the selected element as the stage draws it |
 | Extension | the extension's script; Run (Ctrl+Enter) installs it with the layout into the client on the stage, Stop removes it, the log shows its errors and the client's console |
 | Examples | the client's own window layouts, to start from |
+| Import | Bundle lists the layouts in a `.hab` file to open one; Client lists the windows open in the client on the stage and opens one as XML, as the client serialises it; a name typed in Search finds a nested window too |
+| Images | the PNG images in the client's bundles, searched by name; Insert adds an Asset (`static_bitmap`) with `asset_uri` set and the image's size, Set puts it on the selected Asset; only the window manager's images show on the stage, All bundles lists the rest too |
 | Open, Save, Save as | `.xml` files, written in place where the browser allows it, else uploaded and downloaded |
 
-A `.xml` file dropped on the page opens it. The open document is kept in the browser between visits.
+A `.xml` file dropped on the page opens it; a `.hab` file opens in Import.
+The open document is kept in the browser between visits.
 
 ### Keys
 

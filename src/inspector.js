@@ -1,6 +1,6 @@
 import { h } from "./dom.js";
 import { decode, encode } from "./model.js";
-import { ATTRIBUTES, CAPTIONED, DYNAMIC_STYLES, KINDS, PARAM_FLAGS, PARAM_GROUPS, PARAM_KNOWN, STATES, TYPES, VAR_TYPES } from "./schema.js";
+import { ATTRIBUTES, CAPTIONED, DYNAMIC_STYLES, KINDS, PARAM_FLAGS, PARAM_GROUPS, PARAM_KNOWN, TYPES, VAR_TYPES } from "./schema.js";
 
 const ENCODED = new Set(["caption", "name", "tags"]);
 const LAYOUT = { name: "string", width: "int", height: "int", version: "string" };
@@ -45,11 +45,9 @@ const hints = (live) => {
 };
 
 export class Inspector {
-  constructor(el, { onChange, skin = () => null, states = () => 0, onState = () => {} }) {
+  constructor(el, { onChange, skin = () => null }) {
     this.onChange = onChange;
     this.skin = skin;
-    this.states = states;
-    this.onState = onState;
     this.closed = new Set();
     this.el = h("div", { class: "inspector" });
     el.append(this.el);
@@ -153,7 +151,6 @@ export class Inspector {
         this.field("tags", { wide: true }),
       )),
       this.flags(node),
-      this.preview(node),
       this.attributes(node, ATTRIBUTES),
       this.variables(node),
     );
@@ -217,12 +214,6 @@ export class Inspector {
         h("div", { class: "field wide params" }, this.field("params", { onInput: paint }), other),
         groups.map(({ group, select }) => h("label", { class: "field" }, h("span", { text: group.label }), select))),
       h("div", { class: "flags" }, checks.map((item) => item.row)));
-  }
-
-  preview(node) {
-    const mask = this.states(node);
-    return this.group("State", h("div", { class: "flags" }, STATES.map(([name, bit]) => h("label", { class: "flag" },
-      h("input", { type: "checkbox", checked: (mask & bit) !== 0, onchange: (event) => this.onState(node, bit, event.target.checked) }), h("span", { text: name })))));
   }
 
   attributes(node, known) {

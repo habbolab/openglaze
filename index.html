@@ -22,6 +22,8 @@
       <button type="button" data-action="save" title="Ctrl+S">Save</button>
       <button type="button" data-action="save-as" title="Ctrl+Shift+S">Save as</button>
       <button type="button" data-action="examples">Examples</button>
+      <button type="button" data-action="import">Import</button>
+      <button type="button" data-action="images">Images</button>
       <span class="sep"></span>
       <button type="button" data-action="undo" title="Ctrl+Z">Undo</button>
       <button type="button" data-action="redo" title="Ctrl+Shift+Z">Redo</button>
@@ -88,7 +90,25 @@
           <label class="bar-field"><input type="checkbox" id="localise"><span>Localise</span></label>
           <label class="bar-field"><span>Locale</span><select id="hotel"></select></label>
           <label class="bar-field"><input type="checkbox" id="try"><span>Try</span></label>
+          <button type="button" class="tool text" id="state-toggle" aria-expanded="false" aria-controls="state-bar">State</button>
+          <button type="button" class="tool text" id="theme-toggle" aria-expanded="false" aria-controls="theme-bar">Theme</button>
         </div>
+      </div>
+      <div id="state-bar" class="state-bar" role="toolbar" aria-label="State" hidden>
+        <div class="state-scope" role="radiogroup" aria-label="Target">
+          <label><input type="radio" name="state-scope" value="element" checked><span>Element</span></label>
+          <label><input type="radio" name="state-scope" value="window"><span>Window</span></label>
+        </div>
+        <div id="state-flags" class="bar-set"></div>
+        <button type="button" class="tool text" data-action="state-clear">Clear</button>
+      </div>
+      <div id="theme-bar" class="state-bar" role="toolbar" aria-label="Theme" hidden>
+        <div class="state-scope" role="radiogroup" aria-label="Convert">
+          <label><input type="radio" name="theme-scope" value="layout" checked><span>Layout</span></label>
+          <label><input type="radio" name="theme-scope" value="selection"><span>Selection</span></label>
+        </div>
+        <label class="bar-field"><span>To</span><select id="theme-target"><option>Volter</option><option>Ubuntu</option><option>Illumina Light</option><option>Illumina Dark</option></select></label>
+        <button type="button" class="tool text" data-action="theme-convert">Convert</button>
       </div>
       <div id="stage" class="stage-host" tabindex="0" role="application" aria-label="Canvas">
         <div id="problem" class="problem" role="alert" hidden></div>
@@ -158,6 +178,45 @@
       <input id="examples-search" type="text" placeholder="Search" spellcheck="false" aria-label="Search">
     </div>
     <div id="examples-list" class="examples-list"></div>
+  </dialog>
+  <dialog id="import" class="window examples" aria-labelledby="import-head">
+    <form method="dialog" class="window-head examples-title">
+      <h2 id="import-head">Import</h2>
+      <button type="submit" class="close" aria-label="Close"></button>
+    </form>
+    <div class="examples-search">
+      <div class="import-source" role="radiogroup" aria-label="Source">
+        <label><input type="radio" name="import-source" value="bundle" checked><span>Bundle</span></label>
+        <label><input type="radio" name="import-source" value="client"><span>Client</span></label>
+      </div>
+      <input id="import-search" type="text" placeholder="Search" spellcheck="false" aria-label="Search">
+      <button type="button" id="import-file" data-action="import-file">Open .hab</button>
+      <button type="button" id="import-refresh" data-action="import-refresh" hidden>Refresh</button>
+    </div>
+    <div id="import-list" class="examples-list"></div>
+  </dialog>
+  <dialog id="gallery" class="window examples gallery" aria-labelledby="gallery-head">
+    <form method="dialog" class="window-head examples-title">
+      <h2 id="gallery-head">Images</h2>
+      <button type="submit" class="close" aria-label="Close"></button>
+    </form>
+    <div class="examples-search">
+      <input id="gallery-search" type="text" placeholder="Search" spellcheck="false" aria-label="Search">
+      <label class="gallery-all"><input type="checkbox" id="gallery-all"><span>All bundles</span></label>
+      <span id="gallery-count" class="gallery-count"></span>
+    </div>
+    <div class="gallery-body">
+      <div id="gallery-list" class="examples-list gallery-list"></div>
+      <aside class="gallery-preview" aria-label="Preview">
+        <div class="gallery-view"><img id="gallery-image" alt=""></div>
+        <div id="gallery-name" class="gallery-name"></div>
+        <div id="gallery-meta" class="gallery-meta"></div>
+        <div class="gallery-actions">
+          <button type="button" id="gallery-set">Set</button>
+          <button type="button" class="primary" id="gallery-insert">Insert</button>
+        </div>
+      </aside>
+    </div>
   </dialog>
 </body>
 </html>
