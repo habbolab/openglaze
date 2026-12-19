@@ -75,6 +75,7 @@ Then open `http://localhost:8080/`. The status at the top says Ready once the cl
 | `node build.mjs` | puts an openclient build into ./client, from ../openclient |
 | `node build.mjs --from <folder>` | builds it from another openclient checkout |
 | `node build.mjs --download` | uses the latest openclient release instead |
+| `node --test test/*.test.js` | runs the tests in ./test |
 
 The stage uses `./client` when there is one, else `../openclient/` next to the page, as on GitHub Pages. `./client` is
 not committed.
@@ -168,3 +169,22 @@ openclient's `src/assets/*/*.xml`, open as they are.
 | Events | `on(name, type, fn)`, `click(name, fn)` |
 
 See openclient's [extension guide](https://github.com/habbolab/openclient/blob/main/docs/extensions.md) for the rest.
+
+## Source
+
+| File | What it holds |
+|---|---|
+| `src/main.js`, `src/starter.js` | wires the parts together: update, select, load, the actions and the tabs |
+| `src/state.js`, `src/store.js` | app state, undo and saved settings |
+| `src/edits.js` | adding, placing, moving, duplicating, removing, pasting |
+| `src/arrange.js` | placement, align and distribute |
+| `src/source.js`, `src/lines.js`, `src/editor.js` | the XML tab and the code editor |
+| `src/examples.js`, `src/importer.js`, `src/images.js`, `src/gallery.js`, `src/theme.js`, `src/dialogs.js` | the Examples, Import, Images and Theme tools |
+| `src/publish.js` | the Export and Extension tabs |
+| `src/toolbar.js`, `src/palette.js`, `src/keys.js`, `src/files.js` | stage toolbar, palette, keys, clipboard, files and file drops |
+| `src/model.js`, `src/schema.js`, `src/validate.js`, `src/export.js`, `src/zip.js`, `src/layouts.js` | the document model and the pure logic the tests cover |
+| `src/host.js`, `src/canvas.js`, `src/tree.js`, `src/inspector.js`, `src/extension.js`, `src/dom.js` | the stage, the overlay on it, the tree, the properties and the workbench |
+
+## License
+
+[MIT](LICENSE)

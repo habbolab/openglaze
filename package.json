@@ -1,0 +1,14 @@
+{
+ "name": "openglaze",
+ "description": "A studio for Habbo window layouts, drawn by a live openclient",
+ "private": true,
+ "license": "MIT",
+ "type": "module",
+ "engines": {
+  "node": ">=18"
+ },
+ "scripts": {
+  "build": "node build.mjs",
+  "test": "node --test test/*.test.js"
+ }
+}
