@@ -1,9 +1,9 @@
 const TYPES = [{ description: "Habbo layout", accept: { "application/xml": [".xml"] } }];
 const native = () => typeof globalThis.showOpenFilePicker == "function";
 
-const pickUpload = () =>
+const pickUpload = (accept = ".xml,application/xml,text/xml") =>
   new Promise((done) => {
-    const input = Object.assign(document.createElement("input"), { type: "file", accept: ".xml,application/xml,text/xml" });
+    const input = Object.assign(document.createElement("input"), { type: "file", accept });
     input.addEventListener("change", () => done(input.files[0] ?? null), { once: true });
     input.addEventListener("cancel", () => done(null), { once: true });
     input.click();
@@ -24,12 +24,20 @@ export const openFile = async () => {
   return file ? { name: file.name, handle: null, text: await file.text() } : null;
 };
 
+export const openBundle = async () => {
+  const file = await pickUpload(".hab");
+  return file ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } : null;
+};
+
+export const isBundle = (name) => /\.hab$/i.test(name);
+
 export const readDropped = async (event) => {
   const item = [...(event.dataTransfer?.items ?? [])].find((entry) => entry.kind === "file");
   if (!item) return null;
   const file = item.getAsFile();
   const pending = item.getAsFileSystemHandle?.().catch(() => null);
   if (!file) return null;
+  if (isBundle(file.name)) return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
   const handle = await pending;
   return { name: file.name, handle: handle?.kind === "file" ? handle : null, text: await file.text() };
 };
