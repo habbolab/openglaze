@@ -58,6 +58,12 @@ export const STATES = [["hover", 4], ["pressed", 16], ["selected", 8], ["focused
 
 export const PARAM_KNOWN = [...PARAM_GROUPS.map((group) => group.mask), ...PARAM_FLAGS.map((flag) => flag.bit)].reduce((all, bits) => (all | bits) >>> 0, 0);
 
+export const decodeParams = (bits) => ({
+  groups: Object.fromEntries(PARAM_GROUPS.map((group) => [group.key, (bits & group.mask) >>> 0])),
+  flags: new Set(PARAM_FLAGS.filter((flag) => (bits & flag.bit) !== 0).map((flag) => flag.name)),
+  rest: (bits & ~PARAM_KNOWN) >>> 0,
+});
+
 export const CAPTIONED = new Set(["frame", "text", "button", "button_thick", "input", "password", "label", "link", "tab_button", "checkbox", "radiobutton", "dropmenu_item", "droplist_item", "menu_item", "header", "tooltip", "formatted_text", "html", "notify", "frame_notify", "bubble"]);
 
 const v = (key, value, type) => ({ key, value, type });

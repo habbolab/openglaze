@@ -4,6 +4,7 @@ import { PALETTE_TYPE } from "./palette.js";
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 const THRESHOLD = 3;
 const GUIDE = 5;
+const SMALL_BOX = 30;
 
 export const snap = (value, grid) => (grid > 1 ? Math.round(value / grid) * grid : Math.round(value));
 
@@ -26,6 +27,7 @@ const middle = (a, b, axis) => {
   return (Math.max(a[other], b[other]) + Math.min(end(a, other), end(b, other))) / 2;
 };
 
+// The nearest boxes before and after rect on the same row, and the next ones out on each side.
 const neighbours = (rect, boxes, axis, slack) => {
   const row = boxes.filter((box) => overlaps(box, rect, axis));
   const before = (edge) => row.filter((box) => end(box, axis) <= edge).sort((a, b) => end(b, axis) - end(a, axis))[0];
@@ -35,6 +37,8 @@ const neighbours = (rect, boxes, axis, slack) => {
   return { left, right, far: left && before(left[axis]), next: right && after(end(right, axis)) };
 };
 
+// Returns the smallest shift within slack that lines one of the rect's own edges or centre up with a target's, or (when moving)
+// centres it between its neighbours or repeats the gap next to it.
 const pull = (rect, own, targets, axis, slack, spaced) => {
   const points = sides(rect, axis);
   const offers = targets.edges.flatMap((target) => sides(target, axis).flatMap((at) => own.map((index) => at - points[index])));
@@ -330,8 +334,8 @@ export class Canvas {
       box.dataset.id = item.id;
       box.classList.toggle("is-primary", item.id === primary);
       box.classList.toggle("has-handles", shown.length === 1 && !this.interactive);
-      box.classList.toggle("is-short", item.rect.height * scale < 30);
-      box.classList.toggle("is-narrow", item.rect.width * scale < 30);
+      box.classList.toggle("is-short", item.rect.height * scale < SMALL_BOX);
+      box.classList.toggle("is-narrow", item.rect.width * scale < SMALL_BOX);
     });
     const all = this.showBounds ? this.host.all().map((id) => ({ rect: this.stage.rect(id), shown: this.stage.shown(id) })).filter((item) => item.rect) : [];
     while (this.bounds.children.length < all.length) this.bounds.append(h("div", { class: "stage-bound" }));

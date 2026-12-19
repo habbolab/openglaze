@@ -1,6 +1,17 @@
+const CRC_POLY = 0xedb88320;
+const LOCAL_SIGNATURE = 0x04034b50;
+const CENTRAL_SIGNATURE = 0x02014b50;
+const END_SIGNATURE = 0x06054b50;
+const LOCAL_SIZE = 30;
+const CENTRAL_SIZE = 46;
+const END_SIZE = 22;
+const VERSION = 20;
+const UTF8_NAMES = 0x0800;
+const DOS_EPOCH = 1980;
+
 const TABLE = new Uint32Array(256).map((_, n) => {
   let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  for (let k = 0; k < 8; k++) c = c & 1 ? CRC_POLY ^ (c >>> 1) : c >>> 1;
   return c >>> 0;
 });
 
@@ -12,7 +23,7 @@ export const crc32 = (bytes) => {
 
 const dosTime = (date) => ({
   time: (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1),
-  date: (Math.max(0, date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate(),
+  date: (Math.max(0, date.getFullYear() - DOS_EPOCH) << 9) | ((date.getMonth() + 1) << 5) | date.getDate(),
 });
 
 export const zip = (entries, when = new Date()) => {
@@ -22,7 +33,7 @@ export const zip = (entries, when = new Date()) => {
     const bytes = typeof data == "string" ? encoder.encode(data) : new Uint8Array(data);
     return { name: encoder.encode(name), bytes, crc: crc32(bytes) };
   });
-  const size = files.reduce((sum, file) => sum + 30 + file.name.length + file.bytes.length + 46 + file.name.length, 22);
+  const size = files.reduce((sum, file) => sum + LOCAL_SIZE + file.name.length + file.bytes.length + CENTRAL_SIZE + file.name.length, END_SIZE);
   const out = new Uint8Array(size);
   const view = new DataView(out.buffer);
   let at = 0;
@@ -30,11 +41,11 @@ export const zip = (entries, when = new Date()) => {
     view.setUint32(at, signature, true);
     at += 4;
     if (central) {
-      view.setUint16(at, 20, true);
+      view.setUint16(at, VERSION, true);
       at += 2;
     }
-    view.setUint16(at, 20, true);
-    view.setUint16(at + 2, 0x0800, true);
+    view.setUint16(at, VERSION, true);
+    view.setUint16(at + 2, UTF8_NAMES, true);
     view.setUint16(at + 4, 0, true);
     view.setUint16(at + 6, stamp.time, true);
     view.setUint16(at + 8, stamp.date, true);
@@ -57,14 +68,14 @@ export const zip = (entries, when = new Date()) => {
   };
   const offsets = files.map((file) => {
     const offset = at;
-    header(0x04034b50, file, false);
+    header(LOCAL_SIGNATURE, file, false);
     out.set(file.bytes, at);
     at += file.bytes.length;
     return offset;
   });
   const start = at;
-  files.forEach((file, index) => header(0x02014b50, file, true, offsets[index]));
-  view.setUint32(at, 0x06054b50, true);
+  files.forEach((file, index) => header(CENTRAL_SIGNATURE, file, true, offsets[index]));
+  view.setUint32(at, END_SIGNATURE, true);
   view.setUint16(at + 4, 0, true);
   view.setUint16(at + 6, 0, true);
   view.setUint16(at + 8, files.length, true);

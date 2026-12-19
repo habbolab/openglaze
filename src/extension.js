@@ -4,6 +4,11 @@ import { bundle, fileSlug, manifest } from "./export.js";
 
 const LIMIT = 500;
 const POLL = 700;
+const STICK = 24;
+const WRAPPER_LINES = 1;
+
+// openclient runs the script inside a one-line function wrapper, so error lines are one past the file's.
+const scriptLine = (line) => Math.max(1, (line ?? WRAPPER_LINES + 1) - WRAPPER_LINES);
 
 const show = (value) => {
   if (typeof value == "string") return value;
@@ -39,7 +44,7 @@ export class Workbench {
   }
 
   write(level, text) {
-    const near = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 24;
+    const near = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < STICK;
     const time = new Date().toTimeString().slice(0, 8);
     this.log.append(h("div", { class: `log-row is-${level}` }, h("span", { class: "log-time", text: time }), h("span", { class: "log-text", text })));
     while (this.log.childElementCount > LIMIT) this.log.firstElementChild.remove();
@@ -90,7 +95,7 @@ export class Workbench {
       }
       this.id = saved.id;
       this.seen.clear();
-      for (const event of thrown) this.write("error", `${event.error ? `${event.error.name}: ${event.error.message}` : event.message} (${file}:${Math.max(1, (event.lineno ?? 2) - 1)})`);
+      for (const event of thrown) this.write("error", `${event.error ? `${event.error.name}: ${event.error.message}` : event.message} (${file}:${scriptLine(event.lineno)})`);
       if (thrown.length || (await this.errors())) {
         await this.remove();
         this.write("info", `Failed ${saved.id} ${saved.version}`.trim());
@@ -147,8 +152,14 @@ export class Workbench {
 
   watch() {
     clearInterval(this.timer);
-    this.errors().catch(() => {});
-    this.timer = setInterval(() => this.errors().catch(() => {}), POLL);
+    let failed = false;
+    const poll = () =>
+      this.errors().then(() => (failed = false), (error) => {
+        if (!failed) this.write("warn", `Cannot read errors: ${error?.message ?? error}`);
+        failed = true;
+      });
+    poll();
+    this.timer = setInterval(poll, POLL);
   }
 
   ready(stale) {

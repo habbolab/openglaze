@@ -1,3 +1,4 @@
+const REVOKE_AFTER = 1000;
 const TYPES = [{ description: "Habbo layout", accept: { "application/xml": [".xml"] } }];
 const native = () => typeof globalThis.showOpenFilePicker == "function";
 
@@ -48,7 +49,7 @@ export const download = (name, data, type = "application/xml") => {
   document.body.append(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER);
 };
 
 export const saveFile = async ({ name, handle, text, as = false }) => {

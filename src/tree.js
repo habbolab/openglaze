@@ -4,7 +4,10 @@ import { HOLDERS } from "./schema.js";
 
 const TYPE = "application/x-glaze-node";
 
-const clip = (text, size = 24) => (text.length > size ? `${text.slice(0, size)}...` : text);
+const CLIP = 24;
+const INDENT = 14;
+const INDENT_BASE = 6;
+const clip = (text, size = CLIP) => (text.length > size ? `${text.slice(0, size)}...` : text);
 const tagsOf = (node) => (node.attrs.tags ? decode(node.attrs.tags).split(",").map((tag) => tag.trim()).filter(Boolean) : []);
 
 const partsOf = (node) => ({
@@ -127,7 +130,7 @@ export class Tree {
         "aria-expanded": kids.length && !searching ? open : null,
         draggable: node.id !== layout.id && !searching ? "true" : null,
         dataset: { id: node.id, holder: String(node.kids != null || HOLDERS.has(node.tag)), base },
-        style: `padding-left: ${6 + depth * 14}px`,
+        style: `padding-left: ${INDENT_BASE + depth * INDENT}px`,
         title: [base, ...(problems ?? [])].join("\n"),
         onclick: (event) => this.onSelect(node.id, event.shiftKey || event.ctrlKey || event.metaKey),
       }, toggle, label(parts, this.tags ? tagsOf(node) : []), eye);

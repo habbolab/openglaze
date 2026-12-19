@@ -1,6 +1,9 @@
 import { h } from "./dom.js";
 import { pngSize, readImages } from "./layouts.js";
 
+const PREVIEW = 200;
+const ZOOM_MAX = 4;
+
 const drop = (img) => {
   if (img.url) URL.revokeObjectURL(img.url);
   img.url = null;
@@ -23,8 +26,8 @@ const dropAll = (root) => {
 };
 
 export class Gallery {
-  constructor(dialog, { client, live, canSet, onInsert, onSet }) {
-    Object.assign(this, { dialog, client, live, canSet, onInsert, onSet });
+  constructor(dialog, { client, live, canSet, onInsert, onSet, onFailed }) {
+    Object.assign(this, { dialog, client, live, canSet, onInsert, onSet, onFailed });
     this.search = dialog.querySelector("#gallery-search");
     this.count = dialog.querySelector("#gallery-count");
     this.all = dialog.querySelector("#gallery-all");
@@ -72,12 +75,15 @@ export class Gallery {
     this.preview();
     const win = this.client();
     if (this.items || this.loading || !win) return;
-    this.loading = readImages(win, (done, total) => {
+    let failed = 0;
+    this.loading = readImages(win, (done, total, count) => {
       this.note = `Loading ${done}/${total}`;
+      failed = count;
       if (!this.items && this.dialog.open) this.render();
     }).then((items) => {
       this.items = items.sort((a, b) => a.bundle.localeCompare(b.bundle) || a.name.localeCompare(b.name));
       if (this.dialog.open) this.render();
+      if (failed) this.onFailed?.(failed);
     }, () => {
       this.loading = null;
       this.note = "No images";
@@ -118,7 +124,7 @@ export class Gallery {
     item.size ??= pngSize(bytes);
     this.preview();
     const { width = 0, height = 0 } = item.size ?? {};
-    const scale = Math.max(1, Math.min(4, Math.floor(Math.min(200 / width, 200 / height))));
+    const scale = Math.max(1, Math.min(ZOOM_MAX, Math.floor(Math.min(PREVIEW / width, PREVIEW / height))));
     if (width) Object.assign(this.image.style, { width: `${width * scale}px`, height: `${height * scale}px` });
     showImage(this.image, bytes);
   }

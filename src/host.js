@@ -52,6 +52,7 @@ export class Stage {
     this.onConsole = onConsole;
     this.hidden = false;
     this.localised = true;
+    this.warnedIntents = false;
     this.frame = h("iframe", { class: "stage-frame", title: "Client", tabindex: "-1" });
     this.el = h("div", { class: "stage" }, this.frame);
     el.append(this.el);
@@ -305,6 +306,7 @@ export class Stage {
       for (const kid of kids) if (kid && !(kid.tags ?? []).includes("_EXCLUDE")) visit(kid);
     };
     visit(win);
+    // windowToXMLString clears param bits and dynamic styles it cannot write, so put them back afterwards.
     let text;
     try {
       text = manager.windowToXMLString(win);
@@ -411,11 +413,15 @@ export class Stage {
     try {
       const codes = {};
       this.frame.contentWindow.oc.class("TypeCodeTable").fillTables(codes);
-      const intents = this.glaze.ext.ui.windowManager._skinContainer._intentsByType.get(codes[tag]);
+      const byType = this.glaze.ext.ui.windowManager._skinContainer?._intentsByType;
+      if (!byType) throw new Error("the window manager has no _skinContainer._intentsByType");
+      const intents = byType.get(codes[tag]);
       const all = [];
       intents?.forEach((intent, style) => intent != null && all.push({ style, intent, theme: themeOf(style) }));
       return all.length >= list.length ? all : list;
-    } catch {
+    } catch (error) {
+      if (!this.warnedIntents) console.warn(`openglaze: style names unavailable, ${error.message ?? error}`);
+      this.warnedIntents = true;
       return list;
     }
   }

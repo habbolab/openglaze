@@ -18,3 +18,9 @@ export const h = (tag, props = {}, ...children) => {
   if (initial != null) el.value = initial;
   return el;
 };
+
+export const disclose = (button, bar) =>
+  button.addEventListener("click", () => {
+    bar.hidden = !bar.hidden;
+    button.setAttribute("aria-expanded", String(!bar.hidden));
+  });

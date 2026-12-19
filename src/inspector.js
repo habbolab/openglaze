@@ -1,11 +1,13 @@
 import { h } from "./dom.js";
 import { decode, encode } from "./model.js";
-import { ATTRIBUTES, CAPTIONED, DYNAMIC_STYLES, KINDS, PARAM_FLAGS, PARAM_GROUPS, PARAM_KNOWN, TYPES, VAR_TYPES } from "./schema.js";
+import { ATTRIBUTES, CAPTIONED, DYNAMIC_STYLES, KINDS, PARAM_FLAGS, PARAM_GROUPS, TYPES, VAR_TYPES, decodeParams } from "./schema.js";
 
 const ENCODED = new Set(["caption", "name", "tags"]);
 const LAYOUT = { name: "string", width: "int", height: "int", version: "string" };
 const PATTERNS = { int: /^-?\d+$/, uint: /^(\d+|0x[\da-f]+)$/i, number: /^-?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i };
 const STEPS = { int: 1, uint: 1, number: 0.1 };
+const BIG_STEP = 10;
+const PRECISION = 1000;
 const THEMES = ["Volter", "Ubuntu", "Misc", "Illumina Light", "Illumina Dark", "Icon", "Legacy border", "None"];
 const MAX = Number.MAX_SAFE_INTEGER;
 
@@ -32,7 +34,7 @@ const hints = (live) => {
   return {
     style: String(live.style),
     color: `0x${(live.color >>> 0).toString(16).padStart(8, "0")}`,
-    blend: String(Math.round(live.blend * 1000) / 1000),
+    blend: String(Math.round(live.blend * PRECISION) / PRECISION),
     treshold: String(live.treshold),
     background: String(live.background),
     clipping: String(live.clipping),
@@ -103,9 +105,9 @@ export class Inspector {
         const text = control.value.trim() || hint || "0";
         if (!step || text.startsWith("$") || !PATTERNS[kind].test(text) || /^0x/i.test(text)) return;
         event.preventDefault();
-        const next = Number(text) + step * STEPS[kind] * (event.shiftKey ? 10 : 1);
+        const next = Number(text) + step * STEPS[kind] * (event.shiftKey ? BIG_STEP : 1);
         if (kind === "uint" && next < 0) return;
-        control.value = String(Math.round(next * 1000) / 1000);
+        control.value = String(Math.round(next * PRECISION) / PRECISION);
         input();
       } });
       check();
@@ -192,19 +194,19 @@ export class Inspector {
     const write = (value) => this.set(node, "params", String(value >>> 0), false);
     const paint = (raw) => {
       const value = paramsOf(raw);
-      const bits = value ?? 0;
+      const decoded = decodeParams(value ?? 0);
       for (const { group, select } of groups) {
-        const part = (bits & group.mask) >>> 0;
+        const part = decoded.groups[group.key];
         const options = group.options.some(([v]) => v === part) ? group.options : [...group.options, [part, String(part)]];
         select.replaceChildren(...options.map(([v, text]) => h("option", { value: String(v), text })));
         select.value = String(part);
         select.disabled = value == null;
       }
       for (const { flag, box } of checks) {
-        box.checked = (bits & flag.bit) !== 0;
+        box.checked = decoded.flags.has(flag.name);
         box.disabled = value == null;
       }
-      const rest = (bits & ~PARAM_KNOWN) >>> 0;
+      const { rest } = decoded;
       other.textContent = rest ? `+${rest}` : "";
       other.title = rest ? `0x${rest.toString(16)}` : "";
     };
