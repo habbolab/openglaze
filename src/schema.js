@@ -18,6 +18,46 @@ export const VAR_TYPES = ["String", "Boolean", "int", "uint", "Number", "hex", "
 
 export const ATTRIBUTES = ["name", "caption", "x", "y", "width", "height", "params", "style", "color", "background", "visible", "blend", "tags", "treshold", "clipping", "dynamic_style", "id", "width_min", "width_max", "height_min", "height_max"];
 
+export const KINDS = {
+  name: "string", caption: "string", tags: "string",
+  x: "int", y: "int", width: "int", height: "int", width_min: "int", width_max: "int", height_min: "int", height_max: "int", id: "int", treshold: "int",
+  params: "uint", style: "uint", blend: "number", color: "color",
+  visible: "boolean", background: "boolean", clipping: "boolean", dynamic_style: "dynamic",
+};
+
+export const DYNAMIC_STYLES = ["lifted_hover", "button", "brightness_and_shadow_under", "brightness_and_shadow_under_gentle", "reward_track_item"];
+
+export const PARAM_GROUPS = [
+  { key: "hscale", label: "H scale", mask: 192, options: [[0, "fixed"], [64, "move"], [128, "stretch"], [192, "center"]] },
+  { key: "vscale", label: "V scale", mask: 3072, options: [[0, "fixed"], [1024, "move"], [2048, "stretch"], [3072, "center"]] },
+  { key: "halign", label: "H align", mask: 786432, options: [[0, "left"], [262144, "right"], [786432, "center"]] },
+  { key: "valign", label: "V align", mask: 3145728, options: [[0, "top"], [1048576, "bottom"], [3145728, "middle"]] },
+];
+
+export const PARAM_FLAGS = [
+  ["input_event_processor", 1],
+  ["route_input_events_to_parent", 2, 3],
+  ["observe_parent_input_events", 4, 5],
+  ["internal_event_handling", 8, 9],
+  ["use_parent_graphic_context", 16],
+  ["bound_to_parent_rect", 32],
+  ["mouse_dragging_trigger", 256, 257],
+  ["mouse_dragging_target", 32768],
+  ["horizontal_mouse_scaling_trigger", 4096],
+  ["vertical_mouse_scaling_trigger", 8192],
+  ["mouse_scaling_target", 65536],
+  ["expand_to_accommodate_children", 131072],
+  ["resize_to_accommodate_children", 16384, 147456],
+  ["reflect_horizontal_resize_to_parent", 4194304],
+  ["reflect_vertical_resize_to_parent", 8388608],
+  ["force_clipping", 1073741824],
+  ["inherit_caption", 2147483648],
+].map(([name, bit, value = bit]) => ({ name, bit, value }));
+
+export const STATES = [["hover", 4], ["pressed", 16], ["selected", 8], ["focused", 2], ["active", 1], ["disabled", 32]];
+
+export const PARAM_KNOWN = [...PARAM_GROUPS.map((group) => group.mask), ...PARAM_FLAGS.map((flag) => flag.bit)].reduce((all, bits) => (all | bits) >>> 0, 0);
+
 export const CAPTIONED = new Set(["frame", "text", "button", "button_thick", "input", "password", "label", "link", "tab_button", "checkbox", "radiobutton", "dropmenu_item", "droplist_item", "menu_item", "header", "tooltip", "formatted_text", "html", "notify", "frame_notify", "bubble"]);
 
 const v = (key, value, type) => ({ key, value, type });

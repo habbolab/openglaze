@@ -1,3 +1,5 @@
+export const PALETTE_TYPE = "application/x-glaze-palette";
+
 const v = (key, value, type) => `<var key="${key}" value="${value}" type="${type}"/>`;
 const vars = (...list) => `<variables>${list.join("")}</variables>`;
 const QUIET = v("mouse_wheel_enabled", "false", "Boolean");
