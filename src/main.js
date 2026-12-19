@@ -1,4 +1,4 @@
-import { Canvas } from "./canvas.js";
+import { Canvas, sizeOf, snap, union } from "./canvas.js";
 import { h } from "./dom.js";
 import { bundle, layoutPath, manifest, snippet, titleOf } from "./export.js";
 import { Workbench } from "./extension.js";
@@ -6,23 +6,27 @@ import { copyText, download, openFile, readDropped, saveFile } from "./files.js"
 import { Stage } from "./host.js";
 import { Inspector } from "./inspector.js";
 import { readLayouts } from "./layouts.js";
-import { MARK, atPath, clone, find, fresh, make, parse, pathOf, serialize, walk } from "./model.js";
-import { markup, names, PALETTE } from "./palette.js";
+import { MARK, atPath, clone, decode, find, fresh, make, parse, pathOf, serialize, visibleOf, walk } from "./model.js";
+import { markup, names, PALETTE, PALETTE_TYPE } from "./palette.js";
 import { COMMON, HOLDERS, TYPES, template } from "./schema.js";
 import { STARTER } from "./starter.js";
 import { Tree } from "./tree.js";
+import { validate } from "./validate.js";
 
-const HOTELS = ["com", "nl", "de", "fr", "it", "es", "fi", "com.br", "com.tr"];
-const GRIDS = [1, 2, 4, 5, 8, 10, 16];
+const HOTELS = { com: "English", nl: "Nederlands", de: "Deutsch", fr: "Français", it: "Italiano", es: "Español", fi: "Suomi", "com.br": "Português", "com.tr": "Türkçe" };
 const DRAFT = "openglaze.draft";
 const HOTEL = "openglaze.hotel";
 const GRID = "openglaze.grid";
+const SNAP = "openglaze.snap";
+const BACKDROP = "openglaze.backdrop";
 const EXTENSION = "openglaze.extension";
 const SCRIPT = "openglaze.script";
 const INSTALLED = "openglaze.installed";
+const BOUNDS = "openglaze.bounds";
+const LOCALISE = "openglaze.localise";
+const TAGS = "openglaze.tags";
 const HISTORY = 200;
 const COALESCE = 1000;
-const PALETTE_TYPE = "application/x-glaze-palette";
 
 const store = {
   get: (key, fallback = null) => {
@@ -39,6 +43,7 @@ const store = {
   },
 };
 
+const storedGrid = store.get(GRID, false);
 const app = {
   layout: null,
   selected: null,
@@ -47,7 +52,11 @@ const app = {
   future: [],
   last: { key: null, time: 0 },
   dragging: false,
-  grid: store.get(GRID, 1),
+  snap: Math.max(1, Math.round(store.get(SNAP, storedGrid > 1 ? storedGrid : 8))),
+  gridOn: storedGrid === true || storedGrid > 1,
+  get grid() {
+    return this.gridOn ? this.snap : 1;
+  },
   name: "layout.xml",
   handle: null,
   saved: "",
@@ -56,9 +65,21 @@ const app = {
 const $ = (selector) => document.querySelector(selector);
 const status = $("#status");
 const problem = $("#problem");
-const say = (text, bad = false) => {
+const paint = (text, bad) => {
   status.textContent = text;
   status.classList.toggle("is-bad", bad);
+};
+let resting = ["", false];
+let sayTimer = 0;
+const rest = (text, bad = false) => {
+  resting = [text, bad];
+  clearTimeout(sayTimer);
+  paint(text, bad);
+};
+const say = (text, bad = false) => {
+  clearTimeout(sayTimer);
+  paint(text, bad);
+  sayTimer = setTimeout(() => paint(...resting), bad ? 6000 : 3000);
 };
 const fault = (error) => {
   problem.textContent = error ? String(error.message ?? error) : "";
@@ -68,18 +89,35 @@ const fault = (error) => {
 const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
 const holds = (node) => node.tag === "layout" || node.kids != null || HOLDERS.has(node.tag);
 const tops = (ids) => ids.filter((id) => id !== app.layout.id && find(app.layout, id) && !ids.some((other) => other !== id && find(app.layout, other) && pathOf(find(app.layout, other).node, id)));
-const gridStep = () => (app.grid > 1 ? app.grid : 1);
 
-const stage = new Stage($("#stage"), {
+const stageHost = $("#stage");
+const stage = new Stage(stageHost, {
   onSelect: (id) => select(id),
-  onStatus: say,
+  onStatus: rest,
   onError: fault,
   onReady: () => {
+    inspector.render(current()?.node);
+    check();
     if (examples.dialog.open) examples.open();
     return workbench.ready(store.get(INSTALLED, null));
   },
   onConsole: (level, args, uncaught) => workbench.console(level, args, uncaught),
 });
+const shapesOf = (ids, mode) =>
+  (mode === "move" ? tops(ids) : ids.filter((id) => id !== app.layout.id)).map((id) => {
+    const { node, parent } = find(app.layout, id);
+    const root = parent === app.layout ? stage.root(id) : null;
+    return { id, x: root ? root.x : num(node.attrs.x), y: root ? root.y : num(node.attrs.y), width: num(node.attrs.width), height: num(node.attrs.height) };
+  });
+const areaOf = (id) => {
+  const parent = find(app.layout, id)?.parent;
+  if (!parent) return null;
+  if (parent === app.layout) {
+    const desktop = stage.glaze?.desktop();
+    return desktop ? { x: 0, y: 0, width: desktop.width, height: desktop.height } : null;
+  }
+  return stage.origin(parent.id);
+};
 const canvas = new Canvas(stage, {
   selection: () => ({ ids: app.selection, primary: app.selected }),
   grid: () => app.grid,
@@ -100,29 +138,33 @@ const canvas = new Canvas(stage, {
     select(id);
     inspector.focus(find(app.layout, id)?.node.attrs.caption != null ? "caption" : "name", { select: true });
   },
-  items: (ids, mode) =>
-    (mode === "move" ? tops(ids) : ids.filter((id) => id !== app.layout.id)).map((id) => {
-      const { node, parent } = find(app.layout, id);
-      const root = parent === app.layout ? stage.root(id) : null;
-      return { id, x: root ? root.x : num(node.attrs.x), y: root ? root.y : num(node.attrs.y), width: num(node.attrs.width), height: num(node.attrs.height) };
-    }),
+  items: shapesOf,
   apply: (list, final) => applyShapes(list, final),
-  area: (id) => {
-    const parent = find(app.layout, id)?.parent;
-    if (!parent) return null;
-    if (parent === app.layout) {
-      const desktop = stage.glaze?.desktop();
-      return desktop ? { x: 0, y: 0, width: desktop.width, height: desktop.height } : null;
-    }
-    return stage.origin(parent.id);
+  cancel: () => cancelShapes(),
+  area: areaOf,
+  targets: (ids) => {
+    const found = find(app.layout, ids[0]);
+    if (!found) return null;
+    const boxes = (found.parent.kids ?? []).filter((node) => !ids.includes(node.id) && stage.shown(node.id)).map((node) => stage.rect(node.id)).filter(Boolean);
+    return { boxes, edges: [...boxes, areaOf(ids[0]), found.parent !== app.layout && stage.rect(found.parent.id)].filter(Boolean) };
   },
   insert: (key, point, hits) => drop(key, point, hits),
-});
+}, $("#readout"));
 const tree = new Tree($("#tree"), {
   onSelect: (id, additive) => select(id, additive),
   onDrop: (id, target, zone) => moveTo(id, target, zone),
+  onPeek: (id, visible) => {
+    const node = find(app.layout, id)?.node;
+    if (node) stage.setPeek(id, visible === visibleOf(node) ? null : visible);
+  },
+  shown: (node) => stage.peek.get(node.id) ?? visibleOf(node),
 });
-const inspector = new Inspector($("#inspector"), { onChange: (mutate, key, options) => change(mutate, key, options) });
+const inspector = new Inspector($("#inspector"), {
+  onChange: (mutate, key, options) => change(mutate, key, options),
+  skin: (node) => stage.skin(node.id, node.tag),
+  states: (node) => stage.states.get(node.id) ?? 0,
+  onState: (node, bit, on) => stage.setState(node.id, bit, on),
+});
 const source = $("#source");
 const sourceError = $("#source-error");
 const sourcePanel = $('[data-panel="xml"]');
@@ -167,15 +209,43 @@ const nodeAtLine = (index) => {
   return app.layout.id;
 };
 
+const problemsBox = $("#problems");
+let checkTimer = 0;
+function check() {
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(() => {
+    if (!stage.ready || app.dragging) return;
+    const problems = validate(app.layout, { rect: (id) => stage.rect(id), origin: (id) => stage.origin(id), skin: (node) => stage.skin(node.id, node.tag) });
+    tree.mark(problems);
+    const items = [...problems].flatMap(([id, texts]) => texts.map((text) => ({ id, text })));
+    problemsBox.hidden = !items.length;
+    $("#problems-head").textContent = `Warnings ${items.length}`;
+    $("#problems-list").replaceChildren(...items.map(({ id, text }) => {
+      const node = find(app.layout, id)?.node;
+      return h("button", { type: "button", onclick: () => select(id) }, h("span", { class: "tree-name", text: node?.attrs.name ? decode(node.attrs.name) : `[${node?.tag}]` }), h("span", { text }));
+    }));
+  }, 250);
+}
+
 let renderTimer = 0;
 let draftTimer = 0;
+let inspected = false;
+const reinspect = () => {
+  const active = document.activeElement;
+  const at = inspector.el.contains(active) ? (active.dataset.var != null ? `var:${active.dataset.var}` : active.dataset.key) : null;
+  inspector.render(current()?.node);
+  if (at) inspector.focus(at);
+};
 const update = ({ inspect = true, text = true, rows = true } = {}) => {
   if (!find(app.layout, app.selected)) app.selected = app.layout.kids?.[0]?.id ?? app.layout.id;
   app.selection = app.selection.filter((id) => find(app.layout, id));
   if (!app.selection.includes(app.selected)) app.selection = [app.selected];
   const found = current();
   if (rows) tree.render(app.layout, app.selection, app.selected);
-  if (inspect) inspector.render(found?.node);
+  if (inspect) {
+    inspector.render(found?.node);
+    inspected = true;
+  }
   const serialized = xml();
   if (text && document.activeElement !== source) {
     source.value = serialized;
@@ -184,7 +254,9 @@ const update = ({ inspect = true, text = true, rows = true } = {}) => {
   if (!renderTimer)
     renderTimer = setTimeout(() => {
       renderTimer = 0;
-      stage.render(app.layout);
+      if (stage.render(app.layout) && inspected) reinspect();
+      inspected = false;
+      check();
     }, 30);
   const dirty = serialized !== app.saved;
   $("#file-name").textContent = `${app.name}${dirty ? " *" : ""}`;
@@ -192,6 +264,8 @@ const update = ({ inspect = true, text = true, rows = true } = {}) => {
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => store.set(DRAFT, { xml: serialized, name: app.name, saved: app.saved }), 300);
   refreshExport();
+  refreshScript();
+  refreshArrange();
 };
 
 const snapshot = () => ({ layout: clone(app.layout), selected: app.selected, selection: [...app.selection] });
@@ -270,6 +344,7 @@ const load = (text, { name = "layout.xml", handle = null, saved = null } = {}) =
   app.handle = handle;
   app.saved = saved ?? serialize(layout);
   tree.collapsed.clear();
+  stage.clearPreview();
   update();
 };
 
@@ -328,9 +403,8 @@ const place = (made, { parent, after = null, point = null } = container()) => {
   let grow = 0;
   if (point) {
     const origin = parent === app.layout ? { x: 0, y: 0 } : stage.origin(parent.id) ?? { x: 0, y: 0 };
-    const snap = (value) => Math.max(0, Math.round(value / gridStep()) * gridStep());
-    made.attrs.x = String(snap(point.x - origin.x));
-    made.attrs.y = String(snap(point.y - origin.y));
+    made.attrs.x = String(Math.max(0, snap(point.x - origin.x, app.grid)));
+    made.attrs.y = String(Math.max(0, snap(point.y - origin.y, app.grid)));
   } else if (parent === app.layout) {
     if (made.attrs.x == null || made.attrs.y == null) Object.assign(made.attrs, { x: "40", y: "40" });
   } else if (after || made.attrs.x == null || made.attrs.y == null) {
@@ -449,8 +523,8 @@ const move = (by) => {
   if (!found?.parent) return;
   const siblings = found.parent.kids;
   const at = siblings.indexOf(found.node);
-  const to = at + by;
-  if (to < 0 || to >= siblings.length) return;
+  const to = Math.max(0, Math.min(siblings.length - 1, at + by));
+  if (to === at) return;
   commit(() => {
     siblings.splice(at, 1);
     siblings.splice(to, 0, found.node);
@@ -489,8 +563,10 @@ const moveTo = (id, targetId, zone) => {
   });
 };
 
+let dragFuture = null;
 const applyShapes = (list, final) => {
   if (!app.dragging) {
+    dragFuture = app.future;
     remember(null);
     app.dragging = true;
   }
@@ -508,6 +584,63 @@ const applyShapes = (list, final) => {
   if (final) app.dragging = false;
   app.last = { key: null, time: 0 };
   update({ inspect: final, rows: final, text: true });
+};
+
+const placed = () => shapesOf(app.selection, "move").map((item) => ({ ...item, rect: stage.rect(item.id) })).filter((item) => item.rect);
+const arrange = (list) => {
+  const moved = list.filter((item) => item.x !== item.from.x || item.y !== item.from.y);
+  if (moved.length) applyShapes(moved, true);
+};
+const align = (axis, at) => {
+  const items = placed();
+  const box = items.length > 1 ? union(items.map((item) => item.rect)) : items.length ? areaOf(items[0].id) : null;
+  if (!box) return;
+  const size = sizeOf(axis);
+  arrange(items.map((item) => ({ ...item, from: item, [axis]: item[axis] + Math.round(box[axis] + (box[size] - item.rect[size]) * at - item.rect[axis]) })));
+};
+const treeOrder = () => {
+  const order = new Map();
+  walk(app.layout, (node) => {
+    order.set(node.id, order.size);
+  });
+  return order;
+};
+const distribute = (axis) => {
+  const size = sizeOf(axis);
+  const order = treeOrder();
+  const centre = (item) => item.rect[axis] + item.rect[size] / 2;
+  const by = (key) => (a, b) => key(a) - key(b) || order.get(a.id) - order.get(b.id);
+  const items = placed().sort(by((item) => item.rect[axis]));
+  if (items.length < 3) return;
+  const box = union(items.map((item) => item.rect));
+  const gap = (box[size] - items.reduce((sum, item) => sum + item.rect[size], 0)) / (items.length - 1);
+  const to = (item, start) => ({ ...item, from: item, [axis]: item[axis] + Math.round(start) - Math.round(item.rect[axis]) });
+  if (gap < 0) {
+    const ordered = items.sort(by(centre));
+    const first = centre(ordered[0]);
+    const step = (centre(ordered.at(-1)) - first) / (ordered.length - 1);
+    return arrange(ordered.map((item, index) => to(item, first + step * index - item.rect[size] / 2)));
+  }
+  let at = box[axis];
+  arrange(items.map((item) => {
+    const start = at;
+    at += item.rect[size] + gap;
+    return to(item, start);
+  }));
+};
+const arrangeButtons = [...document.querySelectorAll('[data-action^="align-"], [data-action^="center-"], [data-action^="distribute-"]')];
+function refreshArrange() {
+  const count = tops(app.selection).length;
+  for (const button of arrangeButtons) button.disabled = button.dataset.action.startsWith("distribute-") ? count < 3 : !count;
+}
+
+const cancelShapes = () => {
+  if (!app.dragging) return;
+  app.dragging = false;
+  const state = app.history.pop();
+  if (state) Object.assign(app, { layout: state.layout, selected: state.selected, selection: state.selection, future: dragFuture ?? app.future });
+  app.last = { key: null, time: 0 };
+  update();
 };
 
 const nudge = (dx, dy) => {
@@ -596,6 +729,7 @@ const extVersion = $("#ext-version");
 const exportPanel = $('[data-panel="export"]');
 const exportFiles = $("#export-files");
 const exportJs = $("#export-js");
+const scriptPanel = $('[data-panel="extension"]');
 extName.value = meta.name;
 extVersion.value = meta.version;
 const jsSnippet = () => snippet(app.layout, app.name);
@@ -606,6 +740,14 @@ const pack = () => ({
   path: layoutPath(app.layout, app.name),
   xml: xml(),
 });
+let scripted = "";
+function refreshScript() {
+  if (scriptPanel.hidden) return;
+  const inputs = `${app.name}\n${xml()}`;
+  if (inputs === scripted) return;
+  scripted = inputs;
+  workbench.editor.placeholder = jsSnippet();
+}
 function refreshExport() {
   if (exportPanel.hidden) return;
   const parts = pack();
@@ -688,29 +830,114 @@ const actions = {
     store.set(SCRIPT, made);
   },
   "clear-log": () => workbench.clear(),
+  "align-left": () => align("x", 0),
+  "center-x": () => align("x", 0.5),
+  "align-right": () => align("x", 1),
+  "align-top": () => align("y", 0),
+  "center-y": () => align("y", 0.5),
+  "align-bottom": () => align("y", 1),
+  "distribute-x": () => distribute("x"),
+  "distribute-y": () => distribute("y"),
+  "backdrop-image": () => backdropFile.click(),
+  "backdrop-clear": () => setBackdrop({ color: null, image: null, opacity: 1 }),
+  expand: () => tree.expand(true),
+  collapse: () => tree.expand(false),
+  png: guarded(async () => {
+    const id = app.selected === app.layout.id ? app.layout.kids?.[0]?.id : app.selected;
+    const blob = id ? await stage.shot(id) : null;
+    if (!blob) return say("Nothing to save", true);
+    const node = find(app.layout, id).node;
+    const name = `${(node.attrs.name ? decode(node.attrs.name) : app.name.replace(/\.xml$/i, "")).replace(/[^\w.-]+/g, "_")}.png`;
+    download(name, blob);
+    say(name);
+  }),
 };
 
+const treeSearch = $("#tree-search");
+treeSearch.addEventListener("input", () => tree.search(treeSearch.value));
+treeSearch.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && treeSearch.value) {
+    event.stopPropagation();
+    treeSearch.value = "";
+    tree.search("");
+  } else if (event.key === "Enter" || event.key === "ArrowDown") {
+    event.preventDefault();
+    const first = tree.list.querySelector(`.tree-row:not(.is-context):not([data-id="${app.layout.id}"])`);
+    if (first) select(first.dataset.id);
+    tree.list.focus();
+  }
+});
+const tagsToggle = $("#tree-tags");
+tagsToggle.checked = store.get(TAGS, false);
+tree.tags = tagsToggle.checked;
+tagsToggle.addEventListener("change", () => {
+  store.set(TAGS, tagsToggle.checked);
+  tree.showTags(tagsToggle.checked);
+});
+
 const hotelSelect = $("#hotel");
-hotelSelect.append(...HOTELS.map((hotel) => h("option", { value: hotel, text: `habbo.${hotel}` })));
+hotelSelect.append(...Object.entries(HOTELS).map(([hotel, name]) => h("option", { value: hotel, text: name, title: `habbo.${hotel}` })));
 hotelSelect.value = store.get(HOTEL, "com");
+if (!hotelSelect.value) hotelSelect.value = "com";
 hotelSelect.addEventListener("change", () => {
   store.set(HOTEL, hotelSelect.value);
   stage.load(hotelSelect.value);
 });
 
-const gridSelect = $("#grid");
-gridSelect.append(...GRIDS.map((size) => h("option", { value: String(size), text: size > 1 ? `${size} px` : "Off" })));
-gridSelect.value = String(GRIDS.includes(app.grid) ? app.grid : 1);
-gridSelect.addEventListener("change", () => {
-  app.grid = Number(gridSelect.value);
-  store.set(GRID, app.grid);
+const localiseToggle = $("#localise");
+localiseToggle.checked = store.get(LOCALISE, true);
+stage.setLocalised(localiseToggle.checked);
+localiseToggle.addEventListener("change", () => {
+  store.set(LOCALISE, localiseToggle.checked);
+  stage.setLocalised(localiseToggle.checked);
+});
+
+const gridToggle = $("#grid");
+const snapInput = $("#snap");
+gridToggle.checked = app.gridOn;
+snapInput.value = String(app.snap);
+gridToggle.addEventListener("change", () => {
+  app.gridOn = gridToggle.checked;
+  store.set(GRID, app.gridOn);
+});
+snapInput.addEventListener("input", () => {
+  const size = Math.round(Number(snapInput.value));
+  if (!(size >= 1 && size <= 100)) return;
+  app.snap = size;
+  store.set(SNAP, size);
+});
+snapInput.addEventListener("change", () => (snapInput.value = String(app.snap)));
+
+const backdropColor = $("#backdrop");
+const backdropOpacity = $("#backdrop-opacity");
+const backdropFile = h("input", { type: "file", accept: "image/*", hidden: true });
+document.body.append(backdropFile);
+const backdrop = { color: store.get(BACKDROP, null), image: null, opacity: 1 };
+const setBackdrop = (next) => {
+  if ("image" in next && backdrop.image && backdrop.image !== next.image) URL.revokeObjectURL(backdrop.image);
+  if ("color" in next && next.color !== backdrop.color) store.set(BACKDROP, next.color);
+  Object.assign(backdrop, next);
+  stageHost.style.background = backdrop.color ?? "";
+  backdropColor.value = backdrop.color ?? getComputedStyle(stageHost).getPropertyValue("--stage-paper").trim();
+  backdropOpacity.value = String(Math.round(backdrop.opacity * 100));
+  $("#backdrop-fade").hidden = !backdrop.image;
+  $("#backdrop-clear").hidden = !backdrop.color && !backdrop.image;
+  canvas.setImage(backdrop.image, backdrop.opacity);
+};
+setBackdrop({});
+backdropColor.addEventListener("input", () => setBackdrop({ color: backdropColor.value }));
+backdropOpacity.addEventListener("input", () => setBackdrop({ opacity: Number(backdropOpacity.value) / 100 }));
+backdropFile.addEventListener("change", () => {
+  const file = backdropFile.files[0];
+  backdropFile.value = "";
+  if (file) setBackdrop({ image: URL.createObjectURL(file), opacity: backdrop.opacity });
 });
 
 const boundsToggle = $("#bounds");
-boundsToggle.checked = store.get("openglaze.bounds", false);
+boundsToggle.checked = store.get(BOUNDS, false);
 canvas.setBounds(boundsToggle.checked);
 boundsToggle.addEventListener("change", () => {
-  store.set("openglaze.bounds", boundsToggle.checked);
+  store.set(BOUNDS, boundsToggle.checked);
   canvas.setBounds(boundsToggle.checked);
 });
 
@@ -737,9 +964,10 @@ $("#palette").append(...PALETTE.map((entry) => h("button", {
 })));
 
 for (const button of document.querySelectorAll("[data-action]"))
-  button.addEventListener("click", () => {
+  button.addEventListener("click", (event) => {
     const name = button.dataset.action;
     if (name === "save-as") return actions.save(true);
+    if (name === "up" || name === "down") return move((name === "up" ? -1 : 1) * (event.shiftKey ? Infinity : 1));
     actions[name]?.();
   });
 
@@ -761,7 +989,7 @@ for (const tab of tabs) {
     for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== tab.dataset.tab;
     $(".panes").classList.toggle("is-wide", tab.dataset.tab === "extension");
     refreshExport();
-    if (tab.dataset.tab === "extension" && !workbench.script.trim()) workbench.script = jsSnippet();
+    refreshScript();
     if (tab.dataset.tab === "xml") {
       source.value = xml();
       revealSource();
@@ -770,28 +998,34 @@ for (const tab of tabs) {
 }
 
 let sourceTimer = 0;
+const applySource = () => {
+  clearTimeout(sourceTimer);
+  sourceTimer = 0;
+  let layout;
+  try {
+    layout = parse(source.value);
+  } catch (error) {
+    sourceError.textContent = error.message;
+    sourceError.hidden = false;
+    return;
+  }
+  sourceError.hidden = true;
+  if (serialize(layout) === xml()) return;
+  const path = pathOf(app.layout, app.selected) ?? [];
+  remember("source");
+  app.layout = layout;
+  app.selected = (atPath(layout, path) ?? layout.kids?.[0] ?? layout).id;
+  app.selection = [app.selected];
+  update({ text: false });
+};
 source.addEventListener("input", () => {
   clearTimeout(sourceTimer);
-  sourceTimer = setTimeout(() => {
-    let layout;
-    try {
-      layout = parse(source.value);
-    } catch (error) {
-      sourceError.textContent = error.message;
-      sourceError.hidden = false;
-      return;
-    }
-    sourceError.hidden = true;
-    if (serialize(layout) === xml()) return;
-    const path = pathOf(app.layout, app.selected) ?? [];
-    remember("source");
-    app.layout = layout;
-    app.selected = (atPath(layout, path) ?? layout.kids?.[0] ?? layout).id;
-    app.selection = [app.selected];
-    update({ text: false });
-  }, 400);
+  sourceTimer = setTimeout(applySource, 400);
 });
-source.addEventListener("blur", () => sourceError.hidden && (source.value = xml()));
+source.addEventListener("blur", () => {
+  if (sourceTimer) applySource();
+  if (sourceError.hidden) source.value = xml();
+});
 const followCaret = () => {
   if (source.value !== xml()) return;
   const id = nodeAtLine(source.value.slice(0, source.selectionStart).split("\n").length - 1);
@@ -831,18 +1065,77 @@ addEventListener("keydown", (event) => {
     return remove();
   }
   if (event.key === "Escape") {
+    if (canvas.cancel()) return;
     const parent = current()?.parent;
     if (parent) select(parent.id);
     return;
   }
   const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
-  if (arrows && !event.target.closest?.(".tree, [role=tab]")) {
+  if (arrows && (event.target === document.body || event.target === stageHost)) {
     event.preventDefault();
-    const by = event.shiftKey ? (app.grid > 1 ? app.grid : 10) : 1;
+    const by = event.shiftKey ? (app.snap > 1 ? app.snap : 10) : 1;
     if (event.altKey) resize(arrows[0] * by, arrows[1] * by);
     else nudge(arrows[0] * by, arrows[1] * by);
   }
 });
+
+const clip = () => {
+  const ids = tops(app.selection);
+  if (!ids.length) return null;
+  const holder = make("layout", { name: "clipboard", width: "0", height: "0", version: "0.1" });
+  holder.kids = ids.map((id) => find(app.layout, id).node);
+  return serialize(holder);
+};
+const paste = (text) => {
+  let made;
+  try {
+    made = parse(text).kids ?? [];
+  } catch {
+    return false;
+  }
+  if (!made.length) return false;
+  const taken = takenNames();
+  const copies = made.map((node) => {
+    const copy = fresh(node);
+    walk(copy, (item) => {
+      if (!item.attrs.name) return;
+      if (taken.has(item.attrs.name)) item.attrs.name = freeName(item.attrs.name.replace(/\d+$/, ""), taken);
+      taken.add(item.attrs.name);
+    });
+    return copy;
+  });
+  const into = copies.every((copy) => copy.tag === "frame") ? { parent: app.layout } : container();
+  const by = app.grid > 1 ? app.grid * 2 : 8;
+  for (const copy of copies)
+    while (into.parent.kids?.some((kid) => kid.attrs.x === copy.attrs.x && kid.attrs.y === copy.attrs.y)) {
+      copy.attrs.x = String(num(copy.attrs.x) + by);
+      copy.attrs.y = String(num(copy.attrs.y) + by);
+    }
+  commit(() => {
+    const { parent, after } = into;
+    parent.kids ??= [];
+    parent.kids.splice(after ? parent.kids.indexOf(after) + 1 : parent.kids.length, 0, ...copies);
+    app.selection = copies.map((copy) => copy.id);
+    app.selected = app.selection.at(-1);
+    tree.collapsed.delete(parent.id);
+    reveal(parent.id);
+  });
+  return true;
+};
+const clipboard = (event) => {
+  if (examples.dialog.open || typing(event.target) || String(getSelection()).trim()) return;
+  if (event.type === "paste") {
+    if (paste(event.clipboardData.getData("text/plain"))) event.preventDefault();
+    return;
+  }
+  const text = clip();
+  if (!text) return;
+  event.preventDefault();
+  event.clipboardData.setData("text/plain", text);
+  if (event.type === "cut") remove();
+  say(event.type === "cut" ? "Cut" : "Copied");
+};
+for (const type of ["copy", "cut", "paste"]) document.addEventListener(type, clipboard);
 
 addEventListener("dragover", (event) => event.preventDefault());
 addEventListener("drop", guarded(async (event) => {
