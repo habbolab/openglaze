@@ -116,6 +116,7 @@ export class Stage {
     } catch {}
     const late = Date.now() - started > DEADLINE;
     if (!oc) return late && this.fail(timer, "Client failed");
+    if (typeof oc.extension != "function" && !late) return;
     if (typeof oc.extension != "function" || win.document.querySelector(".oc-start")) {
       this.frame.hidden = true;
       return this.fail(timer, "Client too old");
