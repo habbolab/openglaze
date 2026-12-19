@@ -1,4 +1,4 @@
-import { walk } from "./model.js";
+import { decode, walk } from "./model.js";
 import { zip } from "./zip.js";
 
 const BUTTONS = new Set(["button", "button_thick", "button_icon", "iconbutton", "tab_button", "link"]);
@@ -8,12 +8,15 @@ const MENUS = new Set(["dropmenu", "droplist"]);
 const AUTO = new Set(["header_button_close"]);
 
 const quote = (value) => JSON.stringify(String(value));
-const plain = (caption) => (caption && !/^\$\{.*\}$/.test(caption.trim()) ? caption.trim() : "");
+const plain = (caption) => {
+  const text = decode(caption).trim();
+  return text && !/^\$\{.*\}$/.test(text) ? text : "";
+};
 
 export const slug = (value, fallback = "window") => String(value ?? "").trim().toLowerCase().replace(/\.xml$/i, "").replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "") || fallback;
 export const fileSlug = (value, fallback = "extension") => String(value ?? "").trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-").replace(/^[-._]+|[-._]+$/g, "") || fallback;
 
-export const windowName = (layout, file = "") => slug(layout.attrs.name || file);
+export const windowName = (layout, file = "") => slug(decode(layout.attrs.name) || file);
 export const layoutPath = (layout, file) => `windows/${windowName(layout, file)}.xml`;
 
 export const titleOf = (layout) => {
@@ -25,7 +28,7 @@ export const controls = (layout) => {
   const found = { buttons: [], inputs: [], checks: [], menus: [] };
   const seen = new Set();
   walk(layout, (node) => {
-    const name = node.attrs.name;
+    const name = decode(node.attrs.name);
     if (!name || seen.has(name) || AUTO.has(name)) return;
     const group = BUTTONS.has(node.tag) ? "buttons" : INPUTS.has(node.tag) ? "inputs" : CHECKS.has(node.tag) ? "checks" : MENUS.has(node.tag) ? "menus" : null;
     if (!group) return;
@@ -57,10 +60,10 @@ export const snippet = (layout, file) => {
 export const uses = (script) =>
   [
     [/\bext\.packets\b/, "packets"],
-    [/\.(send|whisper|say|shout)\s*\(/, "send"],
+    [/\bext\.(packets|game)\.(send|whisper|say|shout)\s*\(/, "send"],
     [/\bext\.game\b/, "game"],
     [/\bext\.storage\b|\bpersist\s*:\s*(true|["\x27`])/, "storage"],
-  ].filter(([test]) => test.test(script)).map(([, name]) => name).filter((name, at, all) => all.indexOf(name) === at);
+  ].filter(([test]) => test.test(script)).map(([, name]) => name);
 
 export const manifest = ({ name, version, script, path, id }) => ({
   ...(id ? { id } : {}),

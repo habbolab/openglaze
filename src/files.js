@@ -27,9 +27,11 @@ export const openFile = async () => {
 export const readDropped = async (event) => {
   const item = [...(event.dataTransfer?.items ?? [])].find((entry) => entry.kind === "file");
   if (!item) return null;
-  const handle = typeof item.getAsFileSystemHandle == "function" ? await item.getAsFileSystemHandle().catch(() => null) : null;
   const file = item.getAsFile();
-  return file ? { name: file.name, handle: handle?.kind === "file" ? handle : null, text: await file.text() } : null;
+  const pending = item.getAsFileSystemHandle?.().catch(() => null);
+  if (!file) return null;
+  const handle = await pending;
+  return { name: file.name, handle: handle?.kind === "file" ? handle : null, text: await file.text() };
 };
 
 export const download = (name, data, type = "application/xml") => {

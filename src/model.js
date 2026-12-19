@@ -1,35 +1,69 @@
 let counter = 0;
 const nextId = () => `n${++counter}`;
 
-const elementsOf = (element) => [...element.children];
+const ELEMENT = 1;
+const TEXT = 3;
+const COMMENT = 8;
+const VAR_KEYS = new Set(["key", "value", "type"]);
 
-const rawOf = (element) => ({
-  tag: element.tagName,
-  attrs: Object.fromEntries([...element.attributes].map((a) => [a.name, a.value])),
-  items: elementsOf(element).map(rawOf),
-  text: element.children.length ? "" : element.textContent.trim(),
-});
+const nodesOf = (element) => [...element.childNodes].filter((child) => child.nodeType === ELEMENT || child.nodeType === COMMENT);
+const commentsOf = (list) => list.filter((child) => child.nodeType === COMMENT).map((child) => child.data);
+
+const rawOf = (element) => {
+  if (element.nodeType === COMMENT) return { comment: element.data };
+  const items = nodesOf(element).map(rawOf);
+  return {
+    tag: element.tagName,
+    attrs: Object.fromEntries([...element.attributes].map((a) => [a.name, a.value])),
+    items,
+    text: items.length ? "" : element.textContent.trim(),
+  };
+};
 
 const varOf = (element) =>
-  element.tagName === "var" && !element.children.length
+  element.nodeType === ELEMENT && element.tagName === "var" && [...element.childNodes].every((child) => child.nodeType === TEXT && !child.data.trim()) && [...element.attributes].every((a) => VAR_KEYS.has(a.name))
     ? { key: element.getAttribute("key") ?? "", value: element.getAttribute("value") ?? "", type: element.getAttribute("type") }
     : { raw: rawOf(element) };
 
 export const kidsTag = (node) => (node.tag === "layout" ? "window" : "children");
 
+const kidsOf = (holder) => {
+  const kids = [];
+  let notes = [];
+  for (const child of holder.childNodes) {
+    if (child.nodeType === COMMENT) notes.push(child.data);
+    if (child.nodeType !== ELEMENT) continue;
+    const node = nodeOf(child);
+    if (notes.length) node.notes = notes;
+    notes = [];
+    kids.push(node);
+  }
+  return { kids, tail: notes };
+};
+
+const partOf = (node, kind) => {
+  let part = node.parts.find((p) => p.kind === kind);
+  if (!part) node.parts.push((part = { kind }));
+  return part;
+};
+
 const nodeOf = (element) => {
   const node = { id: nextId(), tag: element.tagName, attrs: {}, vars: null, kids: null, parts: [] };
   for (const a of element.attributes) node.attrs[a.name] = a.value;
   const holder = kidsTag(node);
-  for (const child of elementsOf(element)) {
-    if (child.tagName === holder) {
+  for (const child of element.childNodes) {
+    if (child.nodeType !== ELEMENT && child.nodeType !== COMMENT) continue;
+    if (child.nodeType === COMMENT) node.parts.push({ kind: "comment", text: child.data });
+    else if (child.tagName === holder) {
+      const { kids, tail } = kidsOf(child);
       node.kids ??= [];
-      node.kids.push(...elementsOf(child).map(nodeOf));
-      if (!node.parts.some((p) => p.kind === "kids")) node.parts.push({ kind: "kids" });
+      node.kids.push(...kids);
+      const part = partOf(node, "kids");
+      if (tail.length) part.tail = [...(part.tail ?? []), ...tail];
     } else if (child.tagName === "variables") {
       node.vars ??= [];
-      node.vars.push(...elementsOf(child).map(varOf));
-      if (!node.parts.some((p) => p.kind === "vars")) node.parts.push({ kind: "vars" });
+      node.vars.push(...nodesOf(child).map(varOf));
+      partOf(node, "vars");
     } else node.parts.push({ kind: "raw", raw: rawOf(child) });
   }
   return node;
@@ -37,7 +71,7 @@ const nodeOf = (element) => {
 
 export const make = (tag, attrs = {}, { vars = null, kids = null } = {}) => ({ id: nextId(), tag, attrs: { ...attrs }, vars, kids, parts: [] });
 
-const wrap = (roots, attrs = {}) => {
+const wrap = (roots, tail = [], attrs = {}) => {
   const first = roots[0];
   const layout = make("layout", {
     name: attrs.name ?? first?.attrs.name ?? "layout",
@@ -46,24 +80,31 @@ const wrap = (roots, attrs = {}) => {
     version: "0.1",
   });
   layout.kids = roots;
-  layout.parts.push({ kind: "kids" });
+  layout.parts.push(tail.length ? { kind: "kids", tail } : { kind: "kids" });
   return layout;
 };
 
 export const parse = (text) => {
-  const source = String(text ?? "").replace(/^﻿/, "").trim();
+  const source = String(text ?? "").replace(/^\uFEFF/, "").trim();
   if (!source) throw new Error("empty document");
   const dom = new DOMParser().parseFromString(source, "text/xml");
   const error = dom.querySelector("parsererror");
   if (error) throw new Error(error.textContent.replace(/\s+/g, " ").replace(/^This page contains the following errors:\s*/, "").replace(/Below is a rendering.*$/, "").trim());
   const top = dom.documentElement;
+  const outside = [...dom.childNodes];
+  const before = commentsOf(outside.slice(0, outside.indexOf(top)));
+  const after = commentsOf(outside.slice(outside.indexOf(top) + 1));
+  let layout;
   if (top.tagName === "layout") {
-    const layout = nodeOf(top);
+    layout = nodeOf(top);
     layout.kids ??= [];
-    return layout;
-  }
-  if (top.tagName === "window") return wrap(elementsOf(top).map(nodeOf));
-  return wrap([nodeOf(top)]);
+  } else if (top.tagName === "window") {
+    const { kids, tail } = kidsOf(top);
+    layout = wrap(kids, tail);
+  } else layout = wrap([nodeOf(top)]);
+  if (before.length) layout.notes = before;
+  if (after.length) layout.trail = after;
+  return layout;
 };
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "\n": "&#10;", "\r": "&#13;", "\t": "&#9;" };
@@ -73,7 +114,11 @@ const escapeText = (value) => String(value).replace(/[&<>]/g, (c) => ESCAPES[c])
 const attributes = (attrs) => Object.entries(attrs).map(([k, v]) => ` ${k}="${escapeAttribute(v)}"`).join("");
 const pad = (depth) => "  ".repeat(depth);
 
+const commentXml = (text, depth) => `${pad(depth)}<!--${text}-->\n`;
+const notesXml = (notes, depth) => (notes ?? []).map((text) => commentXml(text, depth)).join("");
+
 const rawXml = (raw, depth) => {
+  if (raw.comment != null) return commentXml(raw.comment, depth);
   const open = `${pad(depth)}<${raw.tag}${attributes(raw.attrs)}`;
   if (raw.items.length) return `${open}>\n${raw.items.map((item) => rawXml(item, depth + 1)).join("")}${pad(depth)}</${raw.tag}>\n`;
   if (raw.text) return `${open}>${escapeText(raw.text)}</${raw.tag}>\n`;
@@ -93,20 +138,22 @@ const nodeXml = (node, depth, mark) => {
   if (node.vars?.length && !parts.some((p) => p.kind === "vars")) parts.push({ kind: "vars" });
   const body = parts.map((part) => {
     if (part.kind === "raw") return rawXml(part.raw, depth + 1);
+    if (part.kind === "comment") return commentXml(part.text, depth + 1);
     if (part.kind === "kids") {
       const holder = kidsTag(node);
-      if (!node.kids?.length) return node.tag === "layout" ? `${pad(depth + 1)}<${holder}/>\n` : "";
-      return `${pad(depth + 1)}<${holder}>\n${node.kids.map((kid) => nodeXml(kid, depth + 2, mark)).join("")}${pad(depth + 1)}</${holder}>\n`;
+      const inner = `${(node.kids ?? []).map((kid) => nodeXml(kid, depth + 2, mark)).join("")}${notesXml(part.tail, depth + 2)}`;
+      if (!inner) return node.tag === "layout" ? `${pad(depth + 1)}<${holder}/>\n` : "";
+      return `${pad(depth + 1)}<${holder}>\n${inner}${pad(depth + 1)}</${holder}>\n`;
     }
     if (!node.vars?.length) return "";
     return `${pad(depth + 1)}<variables>\n${node.vars.map((v) => varXml(v, depth + 2)).join("")}${pad(depth + 1)}</variables>\n`;
   }).join("");
-  return body ? `${open}>\n${body}${pad(depth)}</${node.tag}>\n` : `${open}/>\n`;
+  return `${notesXml(node.notes, depth)}${body ? `${open}>\n${body}${pad(depth)}</${node.tag}>\n` : `${open}/>\n`}`;
 };
 
 export const serialize = (layout, { mark = false, only = null } = {}) => {
-  const doc = only ? { ...layout, kids: [only], parts: layout.parts.some((p) => p.kind === "kids") ? layout.parts : [...layout.parts, { kind: "kids" }] } : layout;
-  return `<?xml version="1.0" encoding="UTF-8"?>\n${nodeXml(doc, 0, mark)}`;
+  const doc = only ? { ...layout, kids: [only] } : layout;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n${nodeXml(doc, 0, mark)}${notesXml(layout.trail, 0)}`;
 };
 
 export const walk = (node, visit, parent = null, depth = 0) => {
@@ -144,11 +191,7 @@ export const fresh = (node) => {
   return copy;
 };
 
-export const decode = (value) => {
-  try {
-    return unescape(String(value ?? ""));
-  } catch {
-    return String(value ?? "");
-  }
-};
+export const visibleOf = (node) => node?.attrs.visible == null || node.attrs.visible === "true";
+
+export const decode = (value) => unescape(String(value ?? ""));
 export const encode = (value) => String(value).replace(/%/g, "%25");

@@ -11,6 +11,7 @@ export class CodeEditor {
     this.el = h("div", { class: "code" }, this.lines, this.area);
     el.append(this.el);
     this.count = 0;
+    this.release = false;
     this.area.addEventListener("input", () => {
       this.number();
       this.onChange?.(this.area.value);
@@ -29,8 +30,18 @@ export class CodeEditor {
     this.number();
   }
 
+  get placeholder() {
+    return this.area.placeholder;
+  }
+
+  set placeholder(text) {
+    if (this.area.placeholder === text) return;
+    this.area.placeholder = text;
+    this.number();
+  }
+
   number() {
-    const count = this.area.value.split("\n").length;
+    const count = (this.area.value || this.area.placeholder).split("\n").length;
     if (count !== this.count) {
       this.count = count;
       this.lines.textContent = Array.from({ length: count }, (_, at) => at + 1).join("\n") + "\n\n";
@@ -47,6 +58,7 @@ export class CodeEditor {
   }
 
   key(event) {
+    if (event.isComposing) return;
     const area = this.area;
     const { selectionStart: start, selectionEnd: end, value } = area;
     const release = this.release;

@@ -26,6 +26,7 @@ export class Workbench {
     this.seen = new Set();
     this.timer = 0;
     this.busy = false;
+    this.catching = null;
     this.editor = new CodeEditor(code, { label: "Extension", onChange: onScript, onRun: () => this.run() });
   }
 
@@ -92,11 +93,8 @@ export class Workbench {
       for (const event of thrown) this.write("error", `${event.error ? `${event.error.name}: ${event.error.message}` : event.message} (${file}:${Math.max(1, (event.lineno ?? 2) - 1)})`);
       if (thrown.length || (await this.errors())) {
         await this.remove();
-        this.stage.setHidden(false);
-        this.onRunning?.(null);
         this.write("info", `Failed ${saved.id} ${saved.version}`.trim());
-        this.status("Failed");
-        return;
+        return this.reset("Failed");
       }
       this.write("info", `Running ${saved.id} ${saved.version}`.trim());
       this.stage.setHidden(true);
@@ -105,7 +103,8 @@ export class Workbench {
       this.watch();
     } catch (error) {
       this.write("error", show(error?.message ?? error));
-      this.status("");
+      await this.remove();
+      this.reset();
     } finally {
       this.busy = false;
     }
@@ -120,11 +119,15 @@ export class Workbench {
     return id;
   }
 
-  async stop() {
-    const id = await this.remove();
+  reset(state = "") {
     this.stage.setHidden(false);
     this.onRunning?.(null);
-    this.status("");
+    this.status(state);
+  }
+
+  async stop() {
+    const id = await this.remove();
+    this.reset();
     if (id) this.write("info", `Stopped ${id}`);
   }
 
@@ -144,15 +147,14 @@ export class Workbench {
 
   watch() {
     clearInterval(this.timer);
-    this.errors();
+    this.errors().catch(() => {});
     this.timer = setInterval(() => this.errors().catch(() => {}), POLL);
   }
 
   ready(stale) {
     clearInterval(this.timer);
     this.id = stale;
-    this.onRunning?.(null);
-    this.status("");
+    this.reset();
     return this.remove();
   }
 }
