@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0e151c">
   <meta name="description" content="A studio for Habbo window layouts, drawn by a live openclient.">
   <title>openGlaze</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 64'%3E%3Cg stroke='%230b0b0b' stroke-width='2.5' stroke-linejoin='round'%3E%3Cpath d='M28 6 52 18 28 30 4 18Z' fill='%23f3f3ee'/%3E%3Cpath d='M4 18 28 30v28L4 46Z' fill='%239fc2d6'/%3E%3Cpath d='M52 18 28 30v28l24-12Z' fill='%23377998'/%3E%3C/g%3E%3C/svg%3E" type="image/svg+xml">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 64'%3E%3Cg stroke='%230b0b0b' stroke-width='2.5' stroke-linejoin='round'%3E%3Cpath d='M28 6 52 18 28 30 4 18Z' fill='%23fff3c4'/%3E%3Cpath d='M4 18 28 30v28L4 46Z' fill='%23f2c14e'/%3E%3Cpath d='M52 18 28 30v28l24-12Z' fill='%23c8902a'/%3E%3C/g%3E%3C/svg%3E" type="image/svg+xml">
   <link rel="stylesheet" href="app.css">
   <script type="module" src="src/main.js"></script>
 </head>
@@ -29,7 +29,6 @@
     <span id="file-name" class="file-name"></span>
     <span class="grow"></span>
     <span id="status" class="status" role="status"></span>
-    <label class="hotel"><span class="visually-hidden">Hotel</span><select id="hotel"></select></label>
   </header>
   <main class="panes">
     <div class="column left">
@@ -45,22 +44,56 @@
         <h2 class="window-head" id="tree-head">Layout</h2>
         <div class="pane-tools">
           <button type="button" data-action="duplicate" title="Ctrl+D">Duplicate</button>
-          <button type="button" data-action="up">Up</button>
-          <button type="button" data-action="down">Down</button>
+          <button type="button" data-action="up" title="Shift: first">Up</button>
+          <button type="button" data-action="down" title="Shift: last">Down</button>
           <button type="button" data-action="delete" title="Delete">Delete</button>
         </div>
+        <div class="pane-tools tree-tools">
+          <input type="text" id="tree-search" placeholder="Search" spellcheck="false" aria-label="Search layout">
+          <label class="tree-check"><input type="checkbox" id="tree-tags"><span>Tags</span></label>
+          <button type="button" class="tree-fold" data-action="expand" title="Expand all" aria-label="Expand all">+</button>
+          <button type="button" class="tree-fold" data-action="collapse" title="Collapse all" aria-label="Collapse all">-</button>
+        </div>
         <div id="tree" class="pane-body"></div>
+        <details id="problems" class="problems" hidden>
+          <summary id="problems-head"></summary>
+          <div id="problems-list" class="problems-list"></div>
+        </details>
       </section>
     </div>
     <section id="center" class="center" aria-label="Stage">
       <div class="stage-bar">
-        <label class="bar-field"><span>Grid</span><select id="grid"></select></label>
-        <label class="bar-field"><input type="checkbox" id="bounds"><span>Bounds</span></label>
-        <label class="bar-field"><input type="checkbox" id="try"><span>Try</span></label>
+        <div class="bar-group" role="toolbar" aria-label="Arrange">
+          <button type="button" class="tool" data-action="align-left" title="Align left" aria-label="Align left"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1h1v14H1zM4 3h10v3H4zM4 10h6v3H4z"/></svg></button>
+          <button type="button" class="tool" data-action="center-x" title="Centre horizontally" aria-label="Centre horizontally"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7.5 1h1v2h-1zM7.5 6h1v4h-1zM7.5 13h1v2h-1zM3 3h10v3H3zM5 10h6v3H5z"/></svg></button>
+          <button type="button" class="tool" data-action="align-right" title="Align right" aria-label="Align right"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M14 1h1v14h-1zM2 3h10v3H2zM6 10h6v3H6z"/></svg></button>
+          <button type="button" class="tool" data-action="align-top" title="Align top" aria-label="Align top"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1h14v1H1zM3 4h3v10H3zM10 4h3v6h-3z"/></svg></button>
+          <button type="button" class="tool" data-action="center-y" title="Centre vertically" aria-label="Centre vertically"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 7.5h2v1H1zM6 7.5h4v1H6zM13 7.5h2v1h-2zM3 3h3v10H3zM10 5h3v6h-3z"/></svg></button>
+          <button type="button" class="tool" data-action="align-bottom" title="Align bottom" aria-label="Align bottom"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 14h14v1H1zM3 2h3v10H3zM10 6h3v6h-3z"/></svg></button>
+          <button type="button" class="tool" data-action="distribute-x" title="Distribute horizontally" aria-label="Distribute horizontally"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1h1v14H1zM14 1h1v14h-1zM6 4h4v8H6z"/></svg></button>
+          <button type="button" class="tool" data-action="distribute-y" title="Distribute vertically" aria-label="Distribute vertically"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1h14v1H1zM1 14h14v1H1zM4 6h8v4H4z"/></svg></button>
+        </div>
+        <div class="bar-set">
+          <label class="bar-field"><input type="checkbox" id="grid"><span>Grid</span></label>
+          <label class="bar-field"><span>Snap</span><input type="number" id="snap" min="1" max="100" step="1"></label>
+          <label class="bar-field"><input type="checkbox" id="bounds"><span>Rects</span></label>
+        </div>
+        <div class="bar-set">
+          <label class="bar-field"><span>Background</span><input type="color" id="backdrop"></label>
+          <button type="button" class="tool text" data-action="backdrop-image">Image</button>
+          <label class="bar-field" id="backdrop-fade" hidden><span>Opacity</span><input type="range" id="backdrop-opacity" min="10" max="100" step="5" value="100"></label>
+          <button type="button" class="tool text" data-action="backdrop-clear" id="backdrop-clear" hidden>Clear</button>
+        </div>
+        <div class="bar-set">
+          <label class="bar-field"><input type="checkbox" id="localise"><span>Localise</span></label>
+          <label class="bar-field"><span>Locale</span><select id="hotel"></select></label>
+          <label class="bar-field"><input type="checkbox" id="try"><span>Try</span></label>
+        </div>
       </div>
-      <div id="stage" class="stage-host" tabindex="0" aria-label="Stage">
+      <div id="stage" class="stage-host" tabindex="0" role="application" aria-label="Canvas">
         <div id="problem" class="problem" role="alert" hidden></div>
       </div>
+      <div id="readout" class="stage-status" aria-live="off"></div>
     </section>
     <div class="column right">
       <section class="window side-window">
@@ -90,6 +123,7 @@
           <section class="group export-actions">
             <button type="button" data-action="copy-xml">Copy XML</button>
             <button type="button" data-action="copy-js">Copy JS</button>
+            <button type="button" data-action="png">Save PNG</button>
             <button type="button" class="primary" data-action="zip">Download zip</button>
           </section>
           <section class="group export-preview">

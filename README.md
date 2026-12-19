@@ -87,14 +87,24 @@ removes it.
 | Part | What it does |
 |---|---|
 | Elements | click to add into the selected container, or drag onto the stage; the list below adds any element type |
-| Layout | the element tree; click to select, Shift or Ctrl click to add to the selection, drag to reorder or to move into another container |
+| Layout | the element tree as `name [type]`; click to select, Shift or Ctrl click to add to the selection, drag to reorder or to move into another container; Up and Down with Shift move to the first or last place |
+| Visible | the checkbox on each row shows or hides the element on the stage only; the `visible` attribute is not changed |
+| Search, Tags, + and - | filter the tree by name, type, caption or tag; show the tags on each row; expand or collapse every row |
+| Warnings | under the tree, with the rows marked: duplicate names in a window, `threshold` for `treshold`, attributes the parser ignores, a style with no skin and no theme, variables the type does not read, a child wholly outside its parent |
 | Stage | the window as the game draws it; click to select (Alt: the parent), drag to move, the 8 handles resize, double click edits the caption |
-| Grid | snap for moves and resizes |
-| Bounds | outlines every element, also the invisible ones |
+| Arrange | align left, right, top or bottom, centre horizontally or vertically, distribute horizontally or vertically; to the selection's bounds, or to the parent for a single element |
+| Guides | moves and resizes snap edges and centres to the siblings and the parent, and moves to equal gaps, ahead of the Snap step; Alt during a drag turns them off |
+| Grid, Snap | snap moves and resizes to the Snap step |
+| Rects | outlines every element, the invisible ones dashed |
+| Background | the stage colour, kept between visits, and an image from a file behind the window with its opacity, for the session only; Clear resets them |
+| Status bar | the cursor on the desktop, the cursor in the selected element, and the selection's rectangle |
+| Localise | captions and texts as the hotel shows them, or their raw keys |
+| Locale | the hotel whose language the stage uses; changing it restarts the client |
 | Try | hands the mouse and keyboard to the game, to use the window as it works |
-| Properties | the attributes and variables of the selected element |
+| Properties | the selected element: every attribute the window manager reads, theme and style by intent, the params bits as Flags, and the variables, with the keys the type reads, their types, values and current defaults |
+| State | shows the selected element hovered, pressed, selected, focused, active or disabled on the stage, for the session only |
 | XML | the document as text; edits apply as you type, the caret selects the element it is in |
-| Export | Copy XML, Copy JS or Download zip, see [Put a design in an extension](#put-a-design-in-an-extension) |
+| Export | Copy XML, Copy JS or Download zip, see [Put a design in an extension](#put-a-design-in-an-extension); Save PNG saves the selected element as the stage draws it |
 | Extension | the extension's script; Run (Ctrl+Enter) installs it with the layout into the client on the stage, Stop removes it, the log shows its errors and the client's console |
 | Examples | the client's own window layouts, to start from |
 | Open, Save, Save as | `.xml` files, written in place where the browser allows it, else uploaded and downloaded |
@@ -108,9 +118,10 @@ A `.xml` file dropped on the page opens it. The open document is kept in the bro
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo |
 | Ctrl+S, Ctrl+Shift+S, Ctrl+O | save, save as, open |
 | Ctrl+D | duplicate |
+| Ctrl+C, Ctrl+X, Ctrl+V | copy, cut and paste the selection as layout XML, between documents and tabs too; pasted names are made unique |
 | Delete | remove |
 | Escape | select the parent |
-| Arrows | move the selection by 1; with Shift by a grid step, or 10 |
+| Arrows | move the selection by 1; with Shift by the Snap step, or 10 when it is 1 |
 | Alt and arrows | resize the selection |
 | Ctrl+Enter | in the script, run the extension |
 
